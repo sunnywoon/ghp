@@ -1,0 +1,34 @@
+# Binaries and test output
+/bin/
+/dist/
+/ghp
+/server
+*.test
+coverage.out
+
+# Dependencies and local configuration
+vendor/
+.env
+.env.*
+!.env.example
+.secrets/
+*.key
+*.pem
+
+# static-php-cli
+/static-php-cli/
+/build/static-php-cli/
+/build/buildroot/
+/build/downloads/
+/build/source/
+/build/spc
+/buildroot/
+/downloads/
+/source/
+/spc
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
