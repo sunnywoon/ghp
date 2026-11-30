@@ -251,6 +251,113 @@ ghp_prebuilt_problem() {
 	return 0
 }
 
+ghp_linux_arch() {
+	case $(uname -m) in
+	x86_64 | amd64) printf 'x86_64\n' ;;
+	aarch64 | arm64) printf 'aarch64\n' ;;
+	*) return 1 ;;
+	esac
+}
+
+ghp_find_musl_gcc_bin() {
+	local work=${1:-} arch=${2:-} bin candidate
+	if [[ -z $arch ]]; then
+		arch=$(ghp_linux_arch) || return 1
+	fi
+	if [[ -z $work ]]; then
+		work="$(ghp_repo_root)/build/static-php-cli"
+	fi
+	bin="${arch}-linux-musl-gcc"
+	if candidate=$(command -v "$bin" 2>/dev/null); then
+		printf '%s\n' "$candidate"
+		return 0
+	fi
+	for candidate in \
+		"/usr/local/musl/bin/${bin}" \
+		"${work}/pkgroot/${arch}-linux/musl-toolchain/bin/${bin}" \
+		"${work}/pkgroot/musl-toolchain/bin/${bin}"; do
+		if [[ -x $candidate ]]; then
+			printf '%s\n' "$candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Configure CC (and CXX when available) for linking musl static libraries on Linux.
+ghp_setup_musl_cgo() {
+	local work=${1:-} arch cc cxx zig_bin
+	arch=$(ghp_linux_arch) || return 1
+	if [[ -z $work ]]; then
+		work="$(ghp_repo_root)/build/static-php-cli"
+	fi
+	if [[ -n ${CC:-} ]]; then
+		export CC
+		if [[ -z ${CXX:-} ]]; then
+			if [[ $CC == *gcc && -x "${CC%gcc}g++" ]]; then
+				export CXX="${CC%gcc}g++"
+			elif [[ $CC == "zig cc"* ]]; then
+				export CXX="zig c++${CC#zig cc}"
+			fi
+		fi
+		return 0
+	fi
+	if cc=$(ghp_find_musl_gcc_bin "$work" "$arch"); then
+		export CC=$cc
+		cxx="${cc%gcc}g++"
+		if [[ -x $cxx ]]; then
+			export CXX=$cxx
+		fi
+		return 0
+	fi
+	if command -v gcc >/dev/null 2>&1 && [[ $(gcc -dumpmachine 2>/dev/null || true) == *-musl* ]]; then
+		export CC=gcc
+		if command -v g++ >/dev/null 2>&1; then
+			export CXX=g++
+		fi
+		return 0
+	fi
+	if cc=$(command -v musl-gcc 2>/dev/null); then
+		export CC=$cc
+		return 0
+	fi
+	for zig_bin in \
+		"$(command -v zig 2>/dev/null || true)" \
+		"${work}/pkgroot/${arch}-linux/zig/zig" \
+		"${work}/pkgroot/zig/zig"; do
+		if [[ -n $zig_bin && -x $zig_bin ]]; then
+			export CC="${zig_bin} cc -target ${arch}-linux-musl"
+			export CXX="${zig_bin} c++ -target ${arch}-linux-musl"
+			return 0
+		fi
+	done
+	return 1
+}
+
+ghp_php_config_libc() {
+	local pc=$1 prefix opts libc
+	prefix=$("$pc" --prefix 2>/dev/null || true)
+	if [[ -n $prefix && -f ${prefix}/manifest.json ]] && command -v python3 >/dev/null 2>&1; then
+		if libc=$(ghp_manifest_field "${prefix}/manifest.json" libc 2>/dev/null) && [[ -n $libc ]]; then
+			printf '%s\n' "$libc"
+			return 0
+		fi
+	fi
+	if [[ -n $prefix && -f ${prefix}/../ghp-stamp ]]; then
+		libc=$(awk -F= '$1=="libc"{print $2; exit}' "${prefix}/../ghp-stamp" 2>/dev/null || true)
+		if [[ -n $libc ]]; then
+			printf '%s\n' "$libc"
+			return 0
+		fi
+	fi
+	opts=$("$pc" --configure-options 2>/dev/null || true)
+	if [[ $opts == *musl* ]]; then
+		printf 'musl\n'
+		return 0
+	fi
+	printf 'gnu\n'
+}
+
 ghp_write_link_env() {
 	local pc=$1 libdir=$2 extensions=$3 libc=$4 dest=$5
 	local cflags ldflags libs link uname_s
@@ -264,7 +371,11 @@ ghp_write_link_env() {
 	uname_s=$(uname -s)
 	case $uname_s in
 	Linux)
-		link="-L${libdir} -Wl,--allow-multiple-definition -Wl,--export-dynamic -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
+		if [[ $libc == musl ]]; then
+			link="-L${libdir} -Wl,--allow-multiple-definition -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
+		else
+			link="-L${libdir} -Wl,--allow-multiple-definition -Wl,--export-dynamic -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
+		fi
 		;;
 	Darwin)
 		link="-L${libdir} -Wl,-force_load,${libdir}/libphp.a ${ldflags} ${libs}"

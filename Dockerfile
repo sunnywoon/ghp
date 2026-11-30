@@ -9,7 +9,7 @@
 #     and golang:1.27-bookworm so `docker build` / `docker compose up --build`
 #     works out of the box without prebuilt static-php-cli artifacts.
 #   - The container build uses shared libphp.so. The separate default Linux
-#     build in build/build.sh links PHP statically and still requires glibc.
+#     build in build/build.sh links PHP statically against musl (no glibc dependency).
 
 ARG GO_VERSION=1.27
 ARG PHP_VERSION=8.6

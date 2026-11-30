@@ -29,13 +29,13 @@ usage() {
 	cat <<'EOF'
 用法: build/package-buildroot.sh
 
-把已经编好的 ZTS Embed buildroot 打成 Linux x86_64 预编译包，并放入官方
+把已经编好的 musl 静态 ZTS Embed buildroot 打成 Linux x86_64 预编译包，并放入官方
 composer.phar。libphp.a 保持现有默认扩展。bin/php 是另一份带 iconv 与 openssl
-的 ZTS CLI，否则 Composer 无法启动，也无法访问 https。
+的 musl 静态 ZTS CLI，否则 Composer 无法启动，也无法访问 https。
 
 输出（已被 .gitignore 忽略）:
-  dist/ghp-php-buildroot-<version>-linux-x86_64.tar.zst
-  dist/ghp-php-buildroot-<version>-linux-x86_64.tar.zst.sha256
+  dist/ghp-php-buildroot-<version>-linux-x86_64-musl.tar.zst
+  dist/ghp-php-buildroot-<version>-linux-x86_64-musl.tar.zst.sha256
 
 脚本会把归档的 sha256 写回 build/php-buildroot.lock。归档本身不进 git。
 
@@ -73,6 +73,11 @@ ghp_load_buildroot_lock
 composer_php_ready() {
 	local php=$1 mods version
 	[[ -n $php && -x $php ]] || return 1
+	if [[ $GHP_BUILDROOT_LIBC == musl ]] && command -v readelf >/dev/null 2>&1; then
+		if readelf -l "$php" 2>/dev/null | grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]'; then
+			return 1
+		fi
+	fi
 	version=$("$php" -n -r 'echo PHP_VERSION;' 2>/dev/null) || return 1
 	[[ $version == "${GHP_BUILDROOT_PHP_VERSION}" ]] || return 1
 	"$php" -n -r 'exit(PHP_ZTS ? 0 : 1);' >/dev/null 2>&1 || return 1
@@ -84,17 +89,34 @@ composer_php_ready() {
 
 build_composer_cli() {
 	local spc=${GHP_SPC:-${ROOT}/build/spc}
+	local musl_cc
 	[[ -x $spc ]] || die "找不到可执行的 spc: ${spc}。不要重新下载覆盖 build/spc。"
 	mkdir -p "$COMPOSER_WORK"
 	if [[ ! -e ${COMPOSER_WORK}/downloads && -d ${ROOT}/build/static-php-cli/downloads ]]; then
 		ln -s "${ROOT}/build/static-php-cli/downloads" "${COMPOSER_WORK}/downloads"
 	fi
-	log "构建 Composer 用的 PHP ${GHP_BUILDROOT_PHP_VERSION} ZTS CLI（${COMPOSER_EXTENSIONS}）"
+	if [[ ! -e ${COMPOSER_WORK}/pkgroot && -d ${ROOT}/build/static-php-cli/pkgroot ]]; then
+		ln -s "${ROOT}/build/static-php-cli/pkgroot" "${COMPOSER_WORK}/pkgroot"
+	fi
+	log "构建 Composer 用的 PHP ${GHP_BUILDROOT_PHP_VERSION} ZTS CLI（LIBC=${GHP_BUILDROOT_LIBC}，${COMPOSER_EXTENSIONS}）"
 	(
 		cd "$COMPOSER_WORK"
-		export SPC_TARGET=
-		export SPC_TOOLCHAIN='StaticPHP\Toolchain\GccNativeToolchain'
 		unset SPC_LIBC || true
+		if [[ $GHP_BUILDROOT_LIBC == musl ]]; then
+			export SPC_TARGET="${GHP_BUILDROOT_ARCH}-linux-musl"
+			export SPC_TOOLCHAIN='StaticPHP\Toolchain\MuslToolchain'
+			if musl_cc=$(ghp_find_musl_gcc_bin "$COMPOSER_WORK" "$GHP_BUILDROOT_ARCH"); then
+				export PATH="$(dirname "$musl_cc"):${PATH}"
+			else
+				"$spc" install-pkg musl-toolchain --dl-binary-only --no-interaction
+				if musl_cc=$(ghp_find_musl_gcc_bin "$COMPOSER_WORK" "$GHP_BUILDROOT_ARCH"); then
+					export PATH="$(dirname "$musl_cc"):${PATH}"
+				fi
+			fi
+		else
+			export SPC_TARGET=
+			export SPC_TOOLCHAIN='StaticPHP\Toolchain\GccNativeToolchain'
+		fi
 		export SPC_CONCURRENCY="${SPC_CONCURRENCY:-$(nproc 2>/dev/null || echo 4)}"
 		"$spc" install-pkg pkg-config --dl-binary-only --no-interaction
 		"$spc" doctor --auto-fix=never
@@ -134,6 +156,11 @@ assert_embed_tree() {
 	nm -g --defined-only "$lib" | grep -E '[[:space:]]_?php_embed_init$' >/dev/null || die "libphp.a 中没有 php_embed_init。"
 	if nm -g --defined-only "$lib" | grep -E '[[:space:]]_?(zm_startup_openssl|php_openssl_module_entry)$' >/dev/null; then
 		die "libphp.a 含 openssl。预编译包的静态库必须保持默认扩展，openssl 只放在 CLI。"
+	fi
+	if [[ $GHP_BUILDROOT_LIBC == musl ]] && command -v readelf >/dev/null 2>&1; then
+		if readelf -s "$lib" 2>/dev/null | grep -q 'GLIBC_'; then
+			die "libphp.a 含有 GLIBC_ 符号，不是 musl 静态库。请用 LIBC=musl 重新运行 ./build/spc-build.sh --force。"
+		fi
 	fi
 }
 
@@ -282,16 +309,17 @@ if [[ -d ${stage_root}/.composer-home ]]; then
 fi
 
 cat >"${stage_root}/README.txt" <<EOF
-ghp PHP ${GHP_BUILDROOT_PHP_VERSION} buildroot（Linux x86_64，glibc，ZTS，Embed）
+ghp PHP ${GHP_BUILDROOT_PHP_VERSION} buildroot（Linux x86_64，${GHP_BUILDROOT_LIBC} 静态，ZTS，Embed）
 
-bin/php           ZTS CLI。含 iconv 与 openssl，供 Composer 使用。
+bin/php           musl 全静态 ZTS CLI（无 glibc 依赖）。含 iconv 与 openssl，供 Composer 使用。
 bin/composer      用 bin/php 运行 lib/composer.phar。
 bin/php-config    链接 FrankenPHP 用的 Embed php-config。路径随目录移动。
-lib/libphp.a      ZTS Embed 静态库。扩展：${GHP_BUILDROOT_EXTENSIONS}
+lib/libphp.a      musl 静态 ZTS Embed 静态库。扩展：${GHP_BUILDROOT_EXTENSIONS}
 include/php       对应头文件。
-manifest.json     版本、ZTS、Embed、扩展和 libphp.a / php / composer.phar 的 sha256。
+manifest.json     版本、ZTS、Embed、LIBC、扩展和 libphp.a / php / composer.phar 的 sha256。
 
 静态库不含 pdo_pgsql，也不含 openssl。CLI 的额外扩展不会链进 ghp。
+使用 ./build/build.sh 链接静态产物时会自动探测 musl C 编译器（x86_64-linux-musl-gcc、musl-gcc 或 zig cc）。
 EOF
 
 archive=${ROOT}/dist/${GHP_BUILDROOT_ASSET}

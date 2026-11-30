@@ -25,12 +25,12 @@ usage() {
 	cat <<'EOF'
 用法: build/fetch-buildroot.sh [--force]
 
-下载 Linux x86_64 的 PHP ZTS Embed buildroot（含 Composer），解压到
+下载 Linux x86_64（musl 全静态）的 PHP ZTS Embed buildroot（含 Composer），解压到
 build/prebuilt/php-8.6/，并按 build/php-buildroot.lock 校验 sha256。
 
 私有仓库优先用已登录的 gh。也可以用本地文件或自定义 URL 试跑：
 
-  GHP_BUILDROOT_URL=dist/ghp-php-buildroot-8.6.0-linux-x86_64.tar.zst \
+  GHP_BUILDROOT_URL=dist/ghp-php-buildroot-8.6.0-linux-x86_64-musl.tar.zst \
     ./build/fetch-buildroot.sh --force
 
 选项:

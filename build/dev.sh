@@ -238,14 +238,18 @@ select_php_config() {
 }
 
 static_ldflags() {
-	local pc=$1 libdir=$2 ldflags libs
+	local pc=$1 libdir=$2 libc=${3:-gnu} ldflags libs
 	ldflags=$("$pc" --ldflags)
 	libs=$("$pc" --libs)
 	libs=${libs//-lphp/}
 	libs=${libs//-lgcc_s/}
 	case $(uname -s) in
 	Linux)
-		STATIC_LDFLAGS="-L${libdir} -Wl,--allow-multiple-definition -Wl,--export-dynamic -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
+		if [[ $libc == musl ]]; then
+			STATIC_LDFLAGS="-L${libdir} -Wl,--allow-multiple-definition -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
+		else
+			STATIC_LDFLAGS="-L${libdir} -Wl,--allow-multiple-definition -Wl,--export-dynamic -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
+		fi
 		;;
 	Darwin)
 		STATIC_LDFLAGS="-L${libdir} -Wl,-force_load,${libdir}/libphp.a ${ldflags} ${libs}"
@@ -264,6 +268,7 @@ prefix=$("$pc" --prefix)
 libdir=$(find_libdir "$prefix") || die "内部错误: ${prefix} 下找不到 libphp"
 mode=$(link_mode_of "$libdir")
 version=$("$pc" --version)
+go_run_args=()
 
 export CGO_ENABLED=1
 export CGO_CFLAGS CGO_LDFLAGS
@@ -286,9 +291,17 @@ shared)
 	esac
 	;;
 static)
-	log "使用 PHP ${version} ZTS Embed 静态库（没有 libphp.so）"
+	php_libc=$(ghp_php_config_libc "$pc")
+	log "使用 PHP ${version} ZTS Embed 静态库（LIBC=${php_libc}，没有 libphp.so）"
 	log "php-config: ${pc}"
-	static_ldflags "$pc" "$libdir"
+	if [[ $(uname -s) == Linux && $php_libc == musl ]]; then
+		if ! ghp_setup_musl_cgo "${ROOT}/build/static-php-cli"; then
+			die "选中的 ${pc} 按 musl 构建，不能用 glibc gcc 链接。请安装 x86_64-linux-musl-gcc（如 /usr/local/musl/bin）、musl-gcc 或 zig，或设置 CC。"
+		fi
+		log "C 编译器: ${CC}"
+		go_run_args=(-ldflags '-linkmode external -extldflags "-static -Wl,--allow-multiple-definition"')
+	fi
+	static_ldflags "$pc" "$libdir" "$php_libc"
 	CGO_LDFLAGS=$STATIC_LDFLAGS
 	;;
 *)
@@ -304,4 +317,4 @@ fi
 
 cd "$ROOT"
 log "从磁盘读取 PHP 源码，监听 ${GHP_ADDR:-127.0.0.1:8080}"
-exec go run -tags=nomercure,nowatcher ./cmd/server
+exec go run -tags=nomercure,nowatcher "${go_run_args[@]}" ./cmd/server

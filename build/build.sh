@@ -23,7 +23,7 @@ LINK_ENV=${WORK}/ghp-link.env
 OUTPUT=${OUTPUT:-${ROOT}/dist/ghp}
 PHP_VERSION=${PHP_VERSION:-8.6}
 PHP_EXTENSIONS=${PHP_EXTENSIONS:-ctype,filter,opcache,phar,posix,tokenizer,zlib}
-LIBC=${LIBC:-gnu}
+LIBC=${LIBC:-musl}
 FORCE=0
 NO_SPC=0
 
@@ -46,6 +46,9 @@ embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共
 
 环境变量:
   OUTPUT       输出路径。相对路径相对于仓库根目录（默认 dist/ghp）
+  CC / CXX     可选。Linux 默认 LIBC=musl 时自动探测 musl 编译器（x86_64-linux-musl-gcc、
+               /usr/local/musl/bin、spc pkgroot、Alpine 原生 gcc、musl-gcc 或 zig cc）
+  GO_LDFLAGS   可选。追加到 go build -ldflags 的额外参数
   以及 build/spc-build.sh 的 PHP_VERSION、PHP_EXTENSIONS、LIBC、CLEAN、
   GHP_SPC、GHP_SPC_AUTO_FIX、SPC_CONCURRENCY、GHP_SKIP_PREBUILT
 
@@ -120,10 +123,25 @@ fi
 [[ -f ${GHP_LIBPHP:-} ]] || die "静态库不存在: ${GHP_LIBPHP:-（GHP_LIBPHP 未设置）}。重新运行 ./build/spc-build.sh。"
 [[ -f ${GHP_PHP_CONFIG:-} ]] || die "php-config 不存在: ${GHP_PHP_CONFIG:-（未设置）}"
 
+go_ldflags_args=()
 case $(uname -s) in
 Linux)
-	if [[ ${GHP_LIBC:-} == musl && -z ${CC:-} ]]; then
-		die "这份 libphp.a 按 LIBC=musl 构建，系统 gcc 不能链接它。请用默认 LIBC=gnu 重新运行 ./build/spc-build.sh，或设置 CC 为 musl-gcc / zig cc 后再运行 ./build/build.sh。"
+	if [[ ${GHP_LIBC:-} == musl ]]; then
+		if ! ghp_setup_musl_cgo "$WORK"; then
+			die "这份 libphp.a 按 LIBC=musl 构建，不能用 glibc gcc 链接。请安装 x86_64-linux-musl-gcc（如 /usr/local/musl/bin）、musl-gcc 或 zig，或设置 CC=\"musl-gcc\" / CC=\"zig cc -target x86_64-linux-musl\"；若明确需要依赖本机 glibc 的构建，可改用 LIBC=gnu ./build/build.sh --force。"
+		fi
+		ext_ldflags='-linkmode external -extldflags "-static -Wl,--allow-multiple-definition"'
+		if [[ -n ${GO_LDFLAGS:-} ]]; then
+			ext_ldflags+=" ${GO_LDFLAGS}"
+		fi
+		go_ldflags_args=(-ldflags "$ext_ldflags")
+	elif [[ -n ${GO_LDFLAGS:-} ]]; then
+		go_ldflags_args=(-ldflags "$GO_LDFLAGS")
+	fi
+	;;
+*)
+	if [[ -n ${GO_LDFLAGS:-} ]]; then
+		go_ldflags_args=(-ldflags "$GO_LDFLAGS")
 	fi
 	;;
 esac
@@ -138,13 +156,21 @@ export CGO_CFLAGS=$GHP_CGO_CFLAGS
 export CGO_LDFLAGS=$GHP_CGO_LDFLAGS
 
 log "链接静态 PHP ${GHP_PHP_VERSION:-unknown}（扩展: ${GHP_PHP_EXTENSIONS:-unknown}，LIBC=${GHP_LIBC:-unknown}）"
+if [[ -n ${CC:-} ]]; then
+	log "C 编译器: ${CC}"
+fi
 log "php-config: ${GHP_PHP_CONFIG}"
 log "输出: ${OUTPUT}"
 
 cd "$ROOT"
-go build -tags=embedphp,nomercure,nowatcher -o "$OUTPUT" ./cmd/server
+go build -tags=embedphp,nomercure,nowatcher "${go_ldflags_args[@]}" -o "$OUTPUT" ./cmd/server
 
 log "已生成 ${OUTPUT}"
 if command -v file >/dev/null 2>&1; then
 	file "$OUTPUT" >&2 || true
+fi
+if [[ $(uname -s) == Linux && ${GHP_LIBC:-} == musl ]] && command -v readelf >/dev/null 2>&1; then
+	if readelf -l "$OUTPUT" 2>/dev/null | grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]'; then
+		die "产物 ${OUTPUT} 仍包含动态链接段，未达到 musl 完全静态要求。请检查 CC=${CC:-（未设置）}。"
+	fi
 fi

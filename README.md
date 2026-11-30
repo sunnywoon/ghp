@@ -20,7 +20,7 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 
 ## 开发
 
-脚手架默认使用 PHP 8.6 和 FrankenPHP v1.14.0。开发需要 Go 1.27 或更新版本、C 编译器，以及启用 ZTS 和 Embed SAPI 的 PHP 8.2+ 开发库。不必在系统里安装 PHP 或 Composer。先拉取仓库发布的 Linux x86_64 buildroot：
+脚手架默认使用 PHP 8.6 和 FrankenPHP v1.14.0。开发需要 Go 1.27 或更新版本、C 编译器（链接预编译 musl 静态库时需要 musl 编译器，见下文），以及启用 ZTS 和 Embed SAPI 的 PHP 8.2+ 开发库。不必在系统里安装 PHP 或 Composer。先拉取仓库发布的 Linux x86_64 musl 全静态 buildroot：
 
 ```sh
 ./build/fetch-buildroot.sh
@@ -28,11 +28,11 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 ./build/dev.sh
 ```
 
-Release：<https://github.com/sunnywoon/ghp/releases/tag/php-buildroot-8.6.0>  
-归档：`ghp-php-buildroot-8.6.0-linux-x86_64.tar.zst`  
-sha256：`2d8c7a84fa230361eaa416b888848889ab5e5c1ec0774810257517ee3cc8fc8e`
+Release：<https://github.com/sunnywoon/ghp/releases/tag/php-buildroot-8.6.0-linux-x86_64-musl>  
+归档：`ghp-php-buildroot-8.6.0-linux-x86_64-musl.tar.zst`  
+sha256：`ba0d70a1b0189720d67be255424ddd0c2c965a9b0a515918d55f58617524800d`
 
-包内是 glibc（`LIBC=gnu`）的 PHP 8.6.0 ZTS Embed 静态库，默认扩展为 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。`bin/php` 另含 `iconv` 和 `openssl`，`bin/composer` 用这份 CLI 运行官方 `composer.phar`。静态库本身不含这两项，也不含 `pdo_pgsql`。需要其他扩展时设置 `PHP_EXTENSIONS` 后走 `./build/spc-build.sh`。细节和校验说明见 [build/README.md](build/README.md)。
+包内是 **musl 全静态**（`LIBC=musl`）的 PHP 8.6.0 ZTS Embed 静态库与 CLI，面向 **Linux x86_64**，不依赖特定 glibc 版本（不再要求 `GLIBC_2.38`，可在 Debian 12 / glibc 2.36、较新 Ubuntu、Alpine 等发行版直接运行）。未覆盖 ARM（aarch64）、32 位架构、非 Linux 系统及极老内核。默认扩展为 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。`bin/php` 另含 `iconv` 和 `openssl`，`bin/composer` 用这份全静态 CLI 运行官方 `composer.phar`。静态库本身不含这两项，也不含 `pdo_pgsql`。需要其他扩展（如 `pdo_pgsql`）时设置 `PHP_EXTENSIONS` 后走 `./build/spc-build.sh` 或 `./build/build.sh --force`。细节和校验说明见 [build/README.md](build/README.md)。
 
 从仓库根目录一键启动：
 
@@ -42,7 +42,7 @@ sha256：`2d8c7a84fa230361eaa416b888848889ab5e5c1ec0774810257517ee3cc8fc8e`
 
 脚本依次检查 `PHP_CONFIG`、`build/prebuilt/php-8.6/bin/php-config`、`/usr/local/php/bin/php-config`、`/tmp/ghp-php.*/install/bin/php-config`（修改时间新的优先）、`build/static-php-cli/buildroot/bin/php-config` 和 `PATH`。本项目开发机的 `/usr/local/php` 是 PHP 7.4 NTS，无法用于 FrankenPHP，自动探测会跳过。需要固定安装时，用 `PHP_CONFIG=/path/to/zts-embed/bin/php-config ./build/dev.sh`。指定的安装不合格时脚本会直接报错。完整探测条件见 [build/README.md](build/README.md)。
 
-脚本用选中的 `php-config` 设置 CGO，有共享库时优先使用共享库，只有 `libphp.a` 时静态链接 PHP。开发服务从磁盘读取 PHP 文件，修改页面无需重编 Go。若编译报错找不到 `Zend/zend_modules.h`，请检查选中的安装是否包含 PHP 开发头文件。
+脚本用选中的 `php-config` 设置 CGO，有共享库时优先使用共享库，只有 `libphp.a` 时静态链接 PHP（命中 musl 静态库时自动探测 `x86_64-linux-musl-gcc`、`musl-gcc` 或 `zig cc` 并静态链接）。开发服务从磁盘读取 PHP 文件，修改页面无需重编 Go。若编译报错找不到 `Zend/zend_modules.h`，请检查选中的安装是否包含 PHP 开发头文件。
 
 打开 `http://127.0.0.1:8080/`，或用 `curl http://127.0.0.1:8080/api/health` 检查 Go API。`GHP_ADDR` 可覆盖监听地址，`GHP_ROOT` 可指定同时包含 `public/` 与 `php/` 的目录。可参考 [`.env.example`](.env.example) 设置环境变量。服务从进程环境读取配置。细节见 [build/README.md](build/README.md)。
 
@@ -66,7 +66,7 @@ sha256：`2d8c7a84fa230361eaa416b888848889ab5e5c1ec0774810257517ee3cc8fc8e`
 ./build/composer install
 ```
 
-Linux 默认用 `LIBC=gnu` 和本机 GCC 编出 `libphp.a`。产物静态链接 PHP，运行时仍依赖兼容的 glibc。`LIBC=musl` 选择 musl 的 PHP 构建目标，链接 Go 程序时还需提供对应的 `CC`。`PHP_VERSION` 默认 `8.6`，`PHP_EXTENSIONS` 默认 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。下载的 `build/spc`、构建目录 `build/static-php-cli/` 和输出目录 `dist/` 已在 `.gitignore` 中。
+Linux 默认使用 `LIBC=musl`（预编译包和本地 `spc-build.sh` 均默认走 musl 便携路径）。`./build/build.sh` 会自动探测 musl C 编译器（`x86_64-linux-musl-gcc`、`/usr/local/musl/bin`、spc `pkgroot`、Alpine 原生 `gcc`、`musl-gcc` 或 `zig cc`），并用 `-linkmode external -extldflags "-static -Wl,--allow-multiple-definition"` 链出**无 glibc 依赖的全静态 `dist/ghp`**，不再受 `GLIBC_2.38` 限制，可在 Debian 12（glibc 2.36）、较新 Ubuntu、Alpine 等 Linux x86_64 环境运行（未覆盖 ARM / 32 位 / 极老内核）。若需退回依赖本机 glibc 的构建，可显式指定 `LIBC=gnu`（例如 `LIBC=gnu ./build/build.sh --force`）。`PHP_VERSION` 默认 `8.6`，`PHP_EXTENSIONS` 默认 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。下载的 `build/spc`、构建目录 `build/static-php-cli/` 和输出目录 `dist/` 已在 `.gitignore` 中。
 
 默认扩展列表不含 `pdo_pgsql`。Go 的 PostgreSQL 示例走纯 Go 的 pgx 驱动，PHP 的 PDO 示例需要在配置 `DATABASE_URL` 前用以下命令加入 `pdo,pdo_pgsql` 并重新打包：
 

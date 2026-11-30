@@ -32,7 +32,7 @@ LINK_ENV=${WORK}/ghp-link.env
 
 PHP_VERSION=${PHP_VERSION:-8.6}
 PHP_EXTENSIONS=${PHP_EXTENSIONS:-ctype,filter,opcache,phar,posix,tokenizer,zlib}
-LIBC=${LIBC:-gnu}
+LIBC=${LIBC:-musl}
 FORCE=0
 
 usage() {
@@ -67,9 +67,9 @@ ghp-link.env 并跳过编译。GHP_SKIP_PREBUILT=1、--force 或 CLEAN=1 仍走�
   PHP_VERSION        传给 spc 的 --dl-with-php，主次版本或完整版本（默认 8.6）
   PHP_EXTENSIONS     逗号分隔的静态扩展
                      （默认 ctype,filter,opcache,phar,posix,tokenizer,zlib）
-  LIBC               Linux：gnu（默认）或 musl
-                     gnu 使用本机 GCC，供随后的 go build 链接
-                     musl 使用 spc 默认的完全静态目标，链接时需要 musl/zig 的 CC
+  LIBC               Linux：musl（默认，完全静态，无 glibc 版本依赖）或 gnu
+                     musl 优先复用本机 x86_64-linux-musl-gcc / zig，或由 spc 准备 musl-toolchain
+                     gnu 使用本机 GCC，产物动态依赖本机 glibc
   CLEAN=1            连下载缓存、源码和 buildroot 一起删除后再构建
   GHP_SPC            使用这个 spc，而不是 build/spc
   GHP_SPC_WORK       spc 工作目录（默认 build/static-php-cli）
@@ -124,7 +124,7 @@ esac
 
 apply_libc() {
 	if [[ $uname_s != Linux ]]; then
-		if [[ $LIBC != gnu ]]; then
+		if [[ $LIBC != musl ]]; then
 			log "非 Linux 忽略 LIBC=${LIBC}，使用 spc 在该系统上的默认工具链。"
 		fi
 		return 0
@@ -137,10 +137,11 @@ apply_libc() {
 		fi
 		return 0
 	fi
-	# Match FrankenPHP's current build-static.sh: gnu links with the host GCC
-	# so a normal `go build` can consume libphp.a. musl is spc's fully static default.
+	# Default to musl on Linux so libphp.a and dist/ghp are fully static and
+	# do not depend on a specific host glibc version.
 	# SPC_LIBC is a retired variable and must not override SPC_TARGET.
 	unset SPC_LIBC || true
+	local musl_cc
 	case $LIBC in
 	gnu)
 		SPC_TARGET=
@@ -150,10 +151,19 @@ apply_libc() {
 	musl)
 		SPC_TARGET="${spc_arch}-linux-musl"
 		export SPC_TARGET
-		unset SPC_TOOLCHAIN || true
+		if musl_cc=$(ghp_find_musl_gcc_bin "$WORK" "$spc_arch"); then
+			export PATH="$(dirname "$musl_cc"):${PATH}"
+			SPC_TOOLCHAIN='StaticPHP\Toolchain\MuslToolchain'
+			export SPC_TOOLCHAIN
+		elif command -v zig >/dev/null 2>&1; then
+			unset SPC_TOOLCHAIN || true
+		else
+			SPC_TOOLCHAIN='StaticPHP\Toolchain\MuslToolchain'
+			export SPC_TOOLCHAIN
+		fi
 		;;
 	*)
-		die "LIBC 只能是 gnu 或 musl，当前为 ${LIBC}"
+		die "LIBC 只能是 musl 或 gnu，当前为 ${LIBC}"
 		;;
 	esac
 }
@@ -278,7 +288,17 @@ install_spc_from_source() {
 run_doctor() {
 	# Run with cwd = WORK so downloads and logs stay under the gitignored tree.
 	mkdir -p "$WORK"
-	local doctor_args
+	local doctor_args musl_cc
+	if [[ $uname_s == Linux && $LIBC == musl && ${SPC_TOOLCHAIN-} == 'StaticPHP\Toolchain\MuslToolchain' ]]; then
+		if ! ghp_find_musl_gcc_bin "$WORK" "$spc_arch" >/dev/null 2>&1; then
+			log "在 spc 工作目录中准备 musl-toolchain"
+			run_spc install-pkg musl-toolchain --dl-binary-only --no-interaction \
+				|| die "无法安装 spc 的 musl-toolchain 工具链"
+		fi
+		if musl_cc=$(ghp_find_musl_gcc_bin "$WORK" "$spc_arch"); then
+			export PATH="$(dirname "$musl_cc"):${PATH}"
+		fi
+	fi
 	if [[ ${GHP_SPC_AUTO_FIX:-} == 1 ]]; then
 		doctor_args=(--auto-fix)
 		log "运行 spc doctor --auto-fix（可能调用系统包管理器，并可能要求 sudo）"

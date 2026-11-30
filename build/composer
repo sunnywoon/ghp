@@ -1,16 +1,30 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Run Composer with the prebuilt PHP, without a system PHP.
 
-set -euo pipefail
+set -eu
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck disable=SC1091
-source "${ROOT}/build/buildroot-lib.sh"
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+lock=${GHP_BUILDROOT_LOCK:-${ROOT}/build/php-buildroot.lock}
+series=8.6
+if [ -f "$lock" ]; then
+	series_val=$(awk -F= '$1=="GHP_BUILDROOT_PHP_SERIES"{print $2; exit}' "$lock")
+	if [ -n "$series_val" ]; then
+		series=$series_val
+	fi
+fi
 
-dir=$(ghp_prebuilt_dir)
+if [ -n "${GHP_PREBUILT_DIR:-}" ]; then
+	case $GHP_PREBUILT_DIR in
+	/*) dir=$GHP_PREBUILT_DIR ;;
+	*) dir=${ROOT}/${GHP_PREBUILT_DIR} ;;
+	esac
+else
+	dir=${ROOT}/build/prebuilt/php-${series}
+fi
+
 php=${dir}/bin/php
 phar=${dir}/lib/composer.phar
-if [[ ! -x $php || ! -f $phar ]]; then
+if [ ! -x "$php" ] || [ ! -f "$phar" ]; then
 	printf 'ghp: 还没有预编译 PHP/Composer。先运行 ./build/fetch-buildroot.sh\n' >&2
 	exit 1
 fi
