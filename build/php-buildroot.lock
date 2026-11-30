@@ -1,0 +1,13 @@
+# Pin for the Linux x86_64 PHP buildroot published as a GitHub Release asset.
+# The archive is not stored in git. GHP_BUILDROOT_SHA256 is the .tar.zst digest.
+# shellcheck disable=SC2034
+GHP_BUILDROOT_REPO=sunnywoon/ghp
+GHP_BUILDROOT_TAG=php-buildroot-8.6.0
+GHP_BUILDROOT_ASSET=ghp-php-buildroot-8.6.0-linux-x86_64.tar.zst
+GHP_BUILDROOT_PHP_VERSION=8.6.0
+GHP_BUILDROOT_PHP_SERIES=8.6
+GHP_BUILDROOT_EXTENSIONS=ctype,filter,opcache,phar,posix,tokenizer,zlib
+GHP_BUILDROOT_LIBC=gnu
+GHP_BUILDROOT_OS=linux
+GHP_BUILDROOT_ARCH=x86_64
+GHP_BUILDROOT_SHA256=2d8c7a84fa230361eaa416b888848889ab5e5c1ec0774810257517ee3cc8fc8e

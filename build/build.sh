@@ -16,9 +16,14 @@ log() {
 trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status" "${BASH_SOURCE[0]}" "$LINENO" >&2' ERR
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck disable=SC1091
+source "${ROOT}/build/buildroot-lib.sh"
 WORK=${GHP_SPC_WORK:-${ROOT}/build/static-php-cli}
 LINK_ENV=${WORK}/ghp-link.env
 OUTPUT=${OUTPUT:-${ROOT}/dist/ghp}
+PHP_VERSION=${PHP_VERSION:-8.6}
+PHP_EXTENSIONS=${PHP_EXTENSIONS:-ctype,filter,opcache,phar,posix,tokenizer,zlib}
+LIBC=${LIBC:-gnu}
 FORCE=0
 NO_SPC=0
 
@@ -26,7 +31,8 @@ usage() {
 	cat <<'EOF'
 用法: build/build.sh [--force] [--no-spc]
 
-生产打包。需要时调用 build/spc-build.sh 取得 ZTS Embed 静态库，再用
+生产打包。优先使用 build/prebuilt 里匹配的预编译 ZTS Embed buildroot。
+没有匹配的预编译包时调用 build/spc-build.sh，再用
 
   go build -tags=embedphp,nomercure,nowatcher -o dist/ghp ./cmd/server
 
@@ -35,13 +41,13 @@ embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共
 
 选项:
   --force     先让 spc-build.sh 重新编译静态 PHP（保留下载缓存）
-  --no-spc    不调用 spc-build.sh。没有现成的 libphp.a 时失败
+  --no-spc    不调用 spc-build.sh。有匹配的预编译包时仍使用它
   -h, --help  显示此说明
 
 环境变量:
   OUTPUT       输出路径。相对路径相对于仓库根目录（默认 dist/ghp）
   以及 build/spc-build.sh 的 PHP_VERSION、PHP_EXTENSIONS、LIBC、CLEAN、
-  GHP_SPC、GHP_SPC_AUTO_FIX、SPC_CONCURRENCY
+  GHP_SPC、GHP_SPC_AUTO_FIX、SPC_CONCURRENCY、GHP_SKIP_PREBUILT
 
 运行产物需要可写的临时目录（可用 TMPDIR 指定）。进程退出时会删掉解包出的源码。
 EOF
@@ -89,13 +95,27 @@ if [[ $NO_SPC -eq 0 ]]; then
 		spc_args+=(--force)
 	fi
 	"${ROOT}/build/spc-build.sh" "${spc_args[@]}"
+elif prebuilt_reason=$(ghp_try_prebuilt_link_env "$LINK_ENV" "$PHP_VERSION" "$PHP_EXTENSIONS" "$LIBC"); then
+	log "使用预编译 buildroot $(ghp_prebuilt_dir)，跳过编译。"
+else
+	log "未使用预编译 buildroot（${prebuilt_reason}）。"
 fi
 
 if [[ ! -f $LINK_ENV ]]; then
-	die "找不到 ${LINK_ENV}。先运行 ./build/spc-build.sh，或去掉 --no-spc。"
+	die "找不到 ${LINK_ENV}。先运行 ./build/fetch-buildroot.sh 或 ./build/spc-build.sh，或去掉 --no-spc。"
 fi
 # shellcheck disable=SC1090
 source "$LINK_ENV"
+
+if [[ $(ghp_normalize_extensions "${GHP_PHP_EXTENSIONS:-}") != "$(ghp_normalize_extensions "$PHP_EXTENSIONS")" ]]; then
+	die "已有链接参数的扩展是 ${GHP_PHP_EXTENSIONS:-unknown}，请求的是 ${PHP_EXTENSIONS}。去掉 --no-spc 以重新编译。"
+fi
+if ! ghp_php_version_compatible "${GHP_PHP_VERSION:-}" "$PHP_VERSION"; then
+	die "已有链接参数是 PHP ${GHP_PHP_VERSION:-unknown}，请求的是 ${PHP_VERSION}。"
+fi
+if [[ ${GHP_LIBC:-} != "$LIBC" ]]; then
+	die "已有链接参数 LIBC=${GHP_LIBC:-unknown}，请求的是 ${LIBC}。"
+fi
 
 [[ -f ${GHP_LIBPHP:-} ]] || die "静态库不存在: ${GHP_LIBPHP:-（GHP_LIBPHP 未设置）}。重新运行 ./build/spc-build.sh。"
 [[ -f ${GHP_PHP_CONFIG:-} ]] || die "php-config 不存在: ${GHP_PHP_CONFIG:-（未设置）}"

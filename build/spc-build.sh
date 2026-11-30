@@ -23,6 +23,8 @@ log() {
 trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status" "${BASH_SOURCE[0]}" "$LINENO" >&2' ERR
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck disable=SC1091
+source "${ROOT}/build/buildroot-lib.sh"
 WORK=${GHP_SPC_WORK:-${ROOT}/build/static-php-cli}
 SPC_BIN=${GHP_SPC:-${ROOT}/build/spc}
 STAMP=${WORK}/ghp-stamp
@@ -52,6 +54,8 @@ usage() {
       build/build.sh 读取的 CGO 参数
 
 可重复执行。PHP 版本、扩展和 LIBC 与已有产物一致时直接返回。
+若 build/prebuilt/php-8.6 是匹配的预编译 ZTS Embed buildroot，直接写
+ghp-link.env 并跳过编译。GHP_SKIP_PREBUILT=1、--force 或 CLEAN=1 仍走编译。
 不使用 --build-frankenphp：那个选项生成带 Caddy 的上游 FrankenPHP，
 不是本仓库的 ./cmd/server。
 
@@ -70,6 +74,7 @@ usage() {
   GHP_SPC            使用这个 spc，而不是 build/spc
   GHP_SPC_WORK       spc 工作目录（默认 build/static-php-cli）
   GHP_SPC_AUTO_FIX=1 doctor 使用 --auto-fix，允许 spc 调用系统包管理器（可能需要 sudo）
+  GHP_SKIP_PREBUILT=1  不使用 build/prebuilt，即使它与请求匹配
   SPC_CONCURRENCY    编译并行度（默认 nproc）
   SPC_TARGET         若已设置，则不再根据 LIBC 改写目标
   SPC_TOOLCHAIN      若已设置，则不再根据 LIBC 改写工具链
@@ -78,7 +83,7 @@ usage() {
 
   spc install-pkg pkg-config --dl-binary-only --no-interaction
   spc doctor --auto-fix=never
-  spc build:php "<extensions>" --build-embed --enable-zts \
+  spc build:php "<extensions>" --build-embed --build-cli --enable-zts \
       --dl-with-php=<version> --dl-prefer-binary
 EOF
 }
@@ -205,42 +210,10 @@ assert_embed_zts() {
 }
 
 write_link_env() {
-	local pc=${WORK}/buildroot/bin/php-config
-	local libdir=${WORK}/buildroot/lib
-	local cflags ldflags libs link
-	cflags=$("$pc" --includes)
-	# Go does not track changes to external C headers at the same path.
-	cflags+=" -DGHP_PHP_VERSION_ID=$("$pc" --vernum)"
-	ldflags=$("$pc" --ldflags)
-	libs=$("$pc" --libs)
-	# frankenphp's cgo line already has -lphp. Put the archive in a
-	# --whole-archive group once, and tolerate the second -lphp.
-	libs=${libs//-lphp/}
-	libs=${libs//-lgcc_s/}
-	case $uname_s in
-	Linux)
-		link="-L${libdir} -Wl,--allow-multiple-definition -Wl,--export-dynamic -Wl,--whole-archive -lphp -Wl,--no-whole-archive ${ldflags} ${libs}"
-		;;
-	Darwin)
-		link="-L${libdir} -Wl,-force_load,${libdir}/libphp.a ${ldflags} ${libs}"
-		;;
-	*)
-		die "无法为 ${uname_s} 生成链接参数"
-		;;
-	esac
-	# Collapse runs of whitespace introduced by empty ldflags/libs.
-	link=${link//+([[:space:]])/ }
-	{
-		printf 'GHP_PHP_CONFIG=%q\n' "$pc"
-		printf 'GHP_LIBDIR=%q\n' "$libdir"
-		printf 'GHP_LIBPHP=%q\n' "${libdir}/libphp.a"
-		printf 'GHP_PHP_VERSION=%q\n' "$("$pc" --version)"
-		printf 'GHP_PHP_EXTENSIONS=%q\n' "$PHP_EXTENSIONS"
-		printf 'GHP_LIBC=%q\n' "$LIBC"
-		printf 'GHP_SPC_TARGET=%q\n' "${SPC_TARGET-}"
-		printf 'GHP_CGO_CFLAGS=%q\n' "$cflags"
-		printf 'GHP_CGO_LDFLAGS=%q\n' "$link"
-	} >"$LINK_ENV"
+	# frankenphp's cgo line already has -lphp. ghp_write_link_env puts the
+	# archive in one --whole-archive group and tolerates the second -lphp.
+	ghp_write_link_env "${WORK}/buildroot/bin/php-config" "${WORK}/buildroot/lib" \
+		"$PHP_EXTENSIONS" "$LIBC" "$LINK_ENV"
 }
 
 # spc writes .spc.cache.php and log/ into its current directory.
@@ -327,6 +300,7 @@ build_php() {
 	local args=(
 		build:php "$PHP_EXTENSIONS"
 		--build-embed
+		--build-cli
 		--enable-zts
 		--dl-with-php="$PHP_VERSION"
 		--dl-prefer-binary
@@ -341,6 +315,17 @@ build_php() {
 }
 
 apply_libc
+
+if [[ $FORCE -eq 0 && ${CLEAN:-} != 1 ]]; then
+	if prebuilt_reason=$(ghp_try_prebuilt_link_env "$LINK_ENV" "$PHP_VERSION" "$PHP_EXTENSIONS" "$LIBC"); then
+		log "使用预编译 buildroot $(ghp_prebuilt_dir)，跳过 static-php-cli 编译。"
+		log "php-config: $(ghp_prebuilt_dir)/bin/php-config"
+		log "libphp: $(ghp_prebuilt_dir)/lib/libphp.a"
+		log "链接参数: ${LINK_ENV}"
+		exit 0
+	fi
+	log "没有使用预编译 buildroot（${prebuilt_reason}）。"
+fi
 
 if [[ ${CLEAN:-} == 1 ]]; then
 	log "CLEAN=1，删除 ${WORK} 下的 buildroot、source、downloads、pkgroot"

@@ -13,14 +13,26 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 | `public/` | PHP Web 根目录，`index.php` 负责页面路由与功能演示 |
 | `php/` | Web 根目录之外的 PHP 应用代码，`bootstrap.php` 共享初始化，`db.php` 提供 PDO PostgreSQL 示例 |
 | `source_disk.go`、`source_embed.go` | 开发与生产构建的 PHP 源码路径解析 |
-| `build/` | `dev.sh`、`spc-build.sh`、`build.sh`，见 [build/README.md](build/README.md) |
+| `build/` | `fetch-buildroot.sh`、`dev.sh`、`spc-build.sh`、`build.sh`、`composer`，见 [build/README.md](build/README.md) |
 | `Dockerfile`、`docker-compose.yml` | 多阶段生产镜像构建与本地应用 + PostgreSQL 编排示例 |
 | `go.mod`、`go.sum` | Go 版本与模块依赖 |
 | `.env.example` | HTTP、PostgreSQL 和 Docker Compose 配置示例 |
 
 ## 开发
 
-脚手架默认使用 PHP 8.6 和 FrankenPHP v1.14.0。开发需要 Go 1.27 或更新版本、C 编译器，以及启用 ZTS 和 Embed SAPI 的 PHP 8.2+ 开发库。PHP 开发库的安装方式见 [FrankenPHP 源码构建文档](https://frankenphp.dev/docs/compile/)，也可运行 `./build/spc-build.sh` 生成开发脚本能识别的 PHP 8.6 静态库。
+脚手架默认使用 PHP 8.6 和 FrankenPHP v1.14.0。开发需要 Go 1.27 或更新版本、C 编译器，以及启用 ZTS 和 Embed SAPI 的 PHP 8.2+ 开发库。不必在系统里安装 PHP 或 Composer。先拉取仓库发布的 Linux x86_64 buildroot：
+
+```sh
+./build/fetch-buildroot.sh
+./build/composer --version
+./build/dev.sh
+```
+
+Release：<https://github.com/sunnywoon/ghp/releases/tag/php-buildroot-8.6.0>  
+归档：`ghp-php-buildroot-8.6.0-linux-x86_64.tar.zst`  
+sha256：`2d8c7a84fa230361eaa416b888848889ab5e5c1ec0774810257517ee3cc8fc8e`
+
+包内是 glibc（`LIBC=gnu`）的 PHP 8.6.0 ZTS Embed 静态库，默认扩展为 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。`bin/php` 另含 `iconv` 和 `openssl`，`bin/composer` 用这份 CLI 运行官方 `composer.phar`。静态库本身不含这两项，也不含 `pdo_pgsql`。需要其他扩展时设置 `PHP_EXTENSIONS` 后走 `./build/spc-build.sh`。细节和校验说明见 [build/README.md](build/README.md)。
 
 从仓库根目录一键启动：
 
@@ -28,7 +40,7 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 ./build/dev.sh
 ```
 
-脚本依次检查 `PHP_CONFIG`、`/usr/local/php/bin/php-config`、`/tmp/ghp-php.*/install/bin/php-config`（修改时间新的优先）、`build/static-php-cli/buildroot/bin/php-config` 和 `PATH`。本项目开发机的 `/usr/local/php` 是 PHP 7.4 NTS，无法用于 FrankenPHP，自动探测会跳过。需要固定安装时，用 `PHP_CONFIG=/path/to/zts-embed/bin/php-config ./build/dev.sh`。指定的安装不合格时脚本会直接报错。完整探测条件见 [build/README.md](build/README.md)。
+脚本依次检查 `PHP_CONFIG`、`build/prebuilt/php-8.6/bin/php-config`、`/usr/local/php/bin/php-config`、`/tmp/ghp-php.*/install/bin/php-config`（修改时间新的优先）、`build/static-php-cli/buildroot/bin/php-config` 和 `PATH`。本项目开发机的 `/usr/local/php` 是 PHP 7.4 NTS，无法用于 FrankenPHP，自动探测会跳过。需要固定安装时，用 `PHP_CONFIG=/path/to/zts-embed/bin/php-config ./build/dev.sh`。指定的安装不合格时脚本会直接报错。完整探测条件见 [build/README.md](build/README.md)。
 
 脚本用选中的 `php-config` 设置 CGO，有共享库时优先使用共享库，只有 `libphp.a` 时静态链接 PHP。开发服务从磁盘读取 PHP 文件，修改页面无需重编 Go。若编译报错找不到 `Zend/zend_modules.h`，请检查选中的安装是否包含 PHP 开发头文件。
 
@@ -38,15 +50,21 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 
 用 [static-php-cli](https://static-php.dev) v3 构建启用 ZTS 与 Embed SAPI 的静态库，再把 `public/` 和 `php/` 嵌入单个可执行文件。不要用 `spc` 的 `--build-frankenphp`：那个选项生成带 Caddy 的上游 FrankenPHP，而这里要链接的是本仓库的 `./cmd/server`。
 
-首次构建需要下载 PHP 和构建工具。脚本在本地构建目录准备 StaticPHP 使用的 `pkg-config`，默认由 `spc doctor` 检查系统编译工具。缺少系统工具时可参考 [build/README.md](build/README.md) 安装。
+推荐先拉取预编译 buildroot，再链接本仓库。没有匹配的预编译包时，`./build/build.sh` 才调用 `spc-build.sh` 从源码编译。首次源码编译需要下载 PHP 和构建工具。脚本在本地构建目录准备 StaticPHP 使用的 `pkg-config`，默认由 `spc doctor` 检查系统编译工具。缺少系统工具时可参考 [build/README.md](build/README.md) 安装。
 
 ```sh
-./build/spc-build.sh
-./build/build.sh
+./build/fetch-buildroot.sh
+./build/build.sh --no-spc
 ./dist/ghp
 ```
 
-`./build/build.sh` 会调用 `spc-build.sh`，后者会复用配置匹配的现成产物，因此也可直接运行 `./build/build.sh`。默认输出 `dist/ghp`（可用 `OUTPUT` 改成例如 `bin/ghp`）。Go 标签是 `-tags=embedphp,nomercure,nowatcher`。`embedphp` 把 `public/` 与 `php/` 打进可执行文件，静态和共享链接都可以使用此标签。
+也可以直接运行 `./build/build.sh`。预编译包匹配时会跳过 static-php-cli。默认输出 `dist/ghp`（可用 `OUTPUT` 改成例如 `bin/ghp`）。Go 标签是 `-tags=embedphp,nomercure,nowatcher`。`embedphp` 把 `public/` 与 `php/` 打进可执行文件，静态和共享链接都可以使用此标签。
+
+项目里的 PHP 依赖用包内 Composer，不需要系统 PHP：
+
+```sh
+./build/composer install
+```
 
 Linux 默认用 `LIBC=gnu` 和本机 GCC 编出 `libphp.a`。产物静态链接 PHP，运行时仍依赖兼容的 glibc。`LIBC=musl` 选择 musl 的 PHP 构建目标，链接 Go 程序时还需提供对应的 `CC`。`PHP_VERSION` 默认 `8.6`，`PHP_EXTENSIONS` 默认 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。下载的 `build/spc`、构建目录 `build/static-php-cli/` 和输出目录 `dist/` 已在 `.gitignore` 中。
 

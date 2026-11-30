@@ -16,6 +16,8 @@ log() {
 trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status" "${BASH_SOURCE[0]}" "$LINENO" >&2' ERR
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck disable=SC1091
+source "${ROOT}/build/buildroot-lib.sh"
 
 usage() {
 	cat <<'EOF'
@@ -34,10 +36,11 @@ public/ 与 php/ 启动开发服务器:
 
 探测顺序。PHP_CONFIG 已设置时不再继续往下找:
   1. 环境变量 PHP_CONFIG
-  2. /usr/local/php/bin/php-config
-  3. /tmp/ghp-php.*/install/bin/php-config（修改时间新的优先）
-  4. build/static-php-cli/buildroot/bin/php-config
-  5. PATH 中的 php-config
+  2. build/prebuilt/php-8.6/bin/php-config（./build/fetch-buildroot.sh 的产物）
+  3. /usr/local/php/bin/php-config
+  4. /tmp/ghp-php.*/install/bin/php-config（修改时间新的优先）
+  5. build/static-php-cli/buildroot/bin/php-config
+  6. PATH 中的 php-config
 
 有共享库时优先按共享库方式链接，并设置 LD_LIBRARY_PATH
 （macOS 为 DYLD_LIBRARY_PATH）。只有 libphp.a 时改为静态链接。
@@ -197,6 +200,7 @@ select_php_config() {
 		return 0
 	fi
 
+	candidates+=("$(ghp_prebuilt_dir)/bin/php-config")
 	candidates+=("/usr/local/php/bin/php-config")
 	while IFS= read -r pc; do
 		[[ -n $pc ]] && candidates+=("$pc")
@@ -227,7 +231,7 @@ select_php_config() {
 		for item in "${checked[@]}"; do
 			printf 'ghp:   - %s\n' "$item"
 		done
-		printf 'ghp: 请安装 PHP 8.2+ 并使用 --enable-embed --enable-zts --disable-zend-signals，或等待 /tmp/ghp-php.*/install 构建完成。也可设置 PHP_CONFIG 指向那套 php-config。\n'
+		printf 'ghp: 请先运行 ./build/fetch-buildroot.sh，或安装 PHP 8.2+ 并使用 --enable-embed --enable-zts --disable-zend-signals。也可设置 PHP_CONFIG。\n'
 	} >&2
 	trap - ERR
 	exit 1

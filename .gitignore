@@ -15,9 +15,10 @@ vendor/
 *.key
 *.pem
 
-# static-php-cli
+# static-php-cli and the fetched PHP buildroot
 /static-php-cli/
 /build/static-php-cli/
+/build/prebuilt/
 /build/buildroot/
 /build/downloads/
 /build/source/
@@ -26,6 +27,8 @@ vendor/
 /downloads/
 /source/
 /spc
+/.spc.cache.php
+/log/
 
 # Editors
 .idea/
