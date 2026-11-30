@@ -20,7 +20,7 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 
 ## 开发
 
-需要 Go 1.27 或更新版本、C 编译器，以及启用 ZTS 和 Embed SAPI 的 PHP 8.2+ 开发库。FrankenPHP 版本锁定为 v1.14.0。PHP 开发库的安装方式见 [FrankenPHP 源码构建文档](https://frankenphp.dev/docs/compile/)，也可运行 `./build/spc-build.sh` 生成开发脚本能识别的静态库。
+脚手架默认使用 PHP 8.6 和 FrankenPHP v1.14.0。开发需要 Go 1.27 或更新版本、C 编译器，以及启用 ZTS 和 Embed SAPI 的 PHP 8.2+ 开发库。PHP 开发库的安装方式见 [FrankenPHP 源码构建文档](https://frankenphp.dev/docs/compile/)，也可运行 `./build/spc-build.sh` 生成开发脚本能识别的 PHP 8.6 静态库。
 
 从仓库根目录一键启动：
 
@@ -48,7 +48,7 @@ Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提
 
 `./build/build.sh` 会调用 `spc-build.sh`，后者会复用配置匹配的现成产物，因此也可直接运行 `./build/build.sh`。默认输出 `dist/ghp`（可用 `OUTPUT` 改成例如 `bin/ghp`）。Go 标签是 `-tags=embedphp,nomercure,nowatcher`。`embedphp` 把 `public/` 与 `php/` 打进可执行文件，静态和共享链接都可以使用此标签。
 
-Linux 默认用 `LIBC=gnu` 和本机 GCC 编出 `libphp.a`。产物静态链接 PHP，运行时仍依赖兼容的 glibc。`LIBC=musl` 选择 musl 的 PHP 构建目标，链接 Go 程序时还需提供对应的 `CC`。`PHP_VERSION` 默认 `8.4`，`PHP_EXTENSIONS` 默认 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。下载的 `build/spc`、构建目录 `build/static-php-cli/` 和输出目录 `dist/` 已在 `.gitignore` 中。
+Linux 默认用 `LIBC=gnu` 和本机 GCC 编出 `libphp.a`。产物静态链接 PHP，运行时仍依赖兼容的 glibc。`LIBC=musl` 选择 musl 的 PHP 构建目标，链接 Go 程序时还需提供对应的 `CC`。`PHP_VERSION` 默认 `8.6`，`PHP_EXTENSIONS` 默认 `ctype,filter,opcache,phar,posix,tokenizer,zlib`。下载的 `build/spc`、构建目录 `build/static-php-cli/` 和输出目录 `dist/` 已在 `.gitignore` 中。
 
 默认扩展列表不含 `pdo_pgsql`。Go 的 PostgreSQL 示例走纯 Go 的 pgx 驱动，PHP 的 PDO 示例需要在配置 `DATABASE_URL` 前用以下命令加入 `pdo,pdo_pgsql` 并重新打包：
 
@@ -63,7 +63,7 @@ PHP_EXTENSIONS=ctype,filter,opcache,phar,posix,tokenizer,zlib,pdo,pdo_pgsql \
 
 ## Docker 用法
 
-根目录的 [`Dockerfile`](Dockerfile) 使用 `golang:1.27-bookworm` 和官方 `php:8.4-zts-bookworm` 多阶段构建。构建阶段把 `public/` 和 `php/` 嵌入 `/usr/local/bin/ghp`，并链接镜像里的共享库 `libphp.so`。运行阶段提供 PHP 运行时和 `pdo_pgsql`，以 `www-data` 运行，启动时向 `TMPDIR=/tmp/ghp` 解包源码。
+根目录的 [`Dockerfile`](Dockerfile) 使用 `golang:1.27-bookworm` 和官方 `php:8.6-zts-bookworm` 多阶段构建。从 PHP 8.6 起，官方 CLI 镜像默认启用 ZTS，`php:8.6-zts-bookworm` 保留为 `php:8.6-cli-bookworm` 的别名。该镜像同时提供 Embed SAPI 头文件和共享库 `libphp.so`。构建阶段把 `public/` 和 `php/` 嵌入 `/usr/local/bin/ghp`，并链接 `libphp.so`。运行阶段提供 PHP 运行时和 `pdo_pgsql`，以 `www-data` 运行，启动时向 `TMPDIR=/tmp/ghp` 解包源码。见 [官方镜像标签清单](https://github.com/docker-library/official-images/blob/master/library/php)。
 
 使用 Docker Compose 一键启动应用与 PostgreSQL 示例：
 

@@ -261,14 +261,16 @@ libdir=$(find_libdir "$prefix") || die "内部错误: ${prefix} 下找不到 lib
 mode=$(link_mode_of "$libdir")
 version=$("$pc" --version)
 
+export CGO_ENABLED=1
+export CGO_CFLAGS CGO_LDFLAGS
+CGO_CFLAGS=$("$pc" --includes)
+# Go does not track changes to external C headers at the same path.
+CGO_CFLAGS+=" -DGHP_PHP_VERSION_ID=$("$pc" --vernum)"
+
 case $mode in
 shared)
 	log "使用 PHP ${version} ZTS Embed 共享库"
 	log "php-config: ${pc}"
-	export CGO_ENABLED=1
-	export CGO_CFLAGS
-	CGO_CFLAGS=$("$pc" --includes)
-	export CGO_LDFLAGS
 	CGO_LDFLAGS="-L${libdir} $("$pc" --ldflags) $("$pc" --libs)"
 	case $(uname -s) in
 	Darwin)
@@ -282,10 +284,6 @@ shared)
 static)
 	log "使用 PHP ${version} ZTS Embed 静态库（没有 libphp.so）"
 	log "php-config: ${pc}"
-	export CGO_ENABLED=1
-	export CGO_CFLAGS
-	CGO_CFLAGS=$("$pc" --includes)
-	export CGO_LDFLAGS
 	static_ldflags "$pc" "$libdir"
 	CGO_LDFLAGS=$STATIC_LDFLAGS
 	;;

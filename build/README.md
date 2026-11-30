@@ -75,7 +75,7 @@ GHP_SPC_AUTO_FIX=1 ./build/spc-build.sh
 
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
-| `PHP_VERSION` | `8.4` | 传给 `--dl-with-php`，可用 `8.4` 或 `8.4.28` |
+| `PHP_VERSION` | `8.6` | 传给 `--dl-with-php`，可用 `8.6` 或 `8.6.0` |
 | `PHP_EXTENSIONS` | `ctype,filter,opcache,phar,posix,tokenizer,zlib` | 静态编进 PHP 的扩展 |
 | `LIBC` | `gnu` | Linux：`gnu` 用本机 GCC，便于随后的 `go build`；`musl` 为完全静态目标 |
 | `CLEAN=1` | 空 | 删除下载缓存、源码和 `buildroot` |
@@ -89,6 +89,8 @@ GHP_SPC_AUTO_FIX=1 ./build/spc-build.sh
 Linux 默认 `LIBC=gnu`，并设置 `SPC_TOOLCHAIN=StaticPHP\Toolchain\GccNativeToolchain`、空的 `SPC_TARGET`，与当前 FrankenPHP `build-static.sh` 的 glibc 路径一致。这样 `libphp.a` 能被本机的 Go 工具链链接。`LIBC=musl` 设置 `SPC_TARGET=<arch>-linux-musl`。若已经导出 `SPC_TARGET` 或 `SPC_TOOLCHAIN`，脚本不再改写它们。
 
 构建结束后脚本会检查 `#define ZTS 1`、`sapi/embed/php_embed.h` 和 `libphp.a` 里的 `php_embed_init`。GNU ld 无法展开归档内部再嵌套的 `.a`，若存在这类成员，脚本会删掉并用 `ranlib` 更新索引；具体依赖仍由 `php-config --libs` 提供。
+
+静态构建和开发脚本会将 `php-config --vernum` 加入 CGO 编译参数。原地升级 PHP 时，即使头文件路径相同，Go 也会重新编译依赖 PHP 头文件的包。
 
 ## 生产二进制
 

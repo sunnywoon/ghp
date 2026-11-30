@@ -5,14 +5,14 @@
 # Follows the repository's embedded production convention:
 #   - Compiles ./cmd/server with -tags=embedphp,nomercure,nowatcher so public/
 #     and php/ are embedded inside the single /usr/local/bin/ghp binary.
-#   - Uses official php:8.4-zts-bookworm (which ships ZTS + Embed SAPI libphp.so)
+#   - Uses official php:8.6-zts-bookworm (an alias of the ZTS + Embed CLI image)
 #     and golang:1.27-bookworm so `docker build` / `docker compose up --build`
 #     works out of the box without prebuilt static-php-cli artifacts.
 #   - The container build uses shared libphp.so. The separate default Linux
 #     build in build/build.sh links PHP statically and still requires glibc.
 
 ARG GO_VERSION=1.27
-ARG PHP_VERSION=8.4
+ARG PHP_VERSION=8.6
 ARG GHP_VERSION=dev
 
 FROM golang:${GO_VERSION}-bookworm AS go-toolchain

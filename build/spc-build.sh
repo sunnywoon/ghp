@@ -28,7 +28,7 @@ SPC_BIN=${GHP_SPC:-${ROOT}/build/spc}
 STAMP=${WORK}/ghp-stamp
 LINK_ENV=${WORK}/ghp-link.env
 
-PHP_VERSION=${PHP_VERSION:-8.4}
+PHP_VERSION=${PHP_VERSION:-8.6}
 PHP_EXTENSIONS=${PHP_EXTENSIONS:-ctype,filter,opcache,phar,posix,tokenizer,zlib}
 LIBC=${LIBC:-gnu}
 FORCE=0
@@ -60,7 +60,7 @@ usage() {
   -h, --help  显示此说明
 
 环境变量:
-  PHP_VERSION        传给 spc 的 --dl-with-php，主次版本或完整版本（默认 8.4）
+  PHP_VERSION        传给 spc 的 --dl-with-php，主次版本或完整版本（默认 8.6）
   PHP_EXTENSIONS     逗号分隔的静态扩展
                      （默认 ctype,filter,opcache,phar,posix,tokenizer,zlib）
   LIBC               Linux：gnu（默认）或 musl
@@ -98,7 +98,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ! $PHP_VERSION =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-	die "PHP_VERSION 应为 8.4 或 8.4.28 这种形式，当前为 ${PHP_VERSION}"
+	die "PHP_VERSION 应为 8.6 或 8.6.0 这种形式，当前为 ${PHP_VERSION}"
 fi
 if [[ ! $PHP_EXTENSIONS =~ ^[A-Za-z0-9_,-]+$ ]]; then
 	die "PHP_EXTENSIONS 只能包含字母、数字、逗号、下划线和连字符，当前为 ${PHP_EXTENSIONS}"
@@ -209,6 +209,8 @@ write_link_env() {
 	local libdir=${WORK}/buildroot/lib
 	local cflags ldflags libs link
 	cflags=$("$pc" --includes)
+	# Go does not track changes to external C headers at the same path.
+	cflags+=" -DGHP_PHP_VERSION_ID=$("$pc" --vernum)"
 	ldflags=$("$pc" --ldflags)
 	libs=$("$pc" --libs)
 	# frankenphp's cgo line already has -lphp. Put the archive in a
