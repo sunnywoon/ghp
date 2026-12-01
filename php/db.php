@@ -111,9 +111,9 @@ function ghp_db_config(int $timeoutSeconds = 2): ?array
 }
 
 /**
- * Opens a new PDO connection to PostgreSQL using environment configuration.
+ * Opens a PDO connection using environment configuration.
  */
-function ghp_db_connect(int $timeoutSeconds = 2): PDO
+function ghp_db_connect(int $timeoutSeconds = 2, bool $persistent = false): PDO
 {
     $config = ghp_db_config($timeoutSeconds);
     if ($config === null) {
@@ -129,6 +129,7 @@ function ghp_db_connect(int $timeoutSeconds = 2): PDO
         $config['user'],
         $config['password'],
         [
+            PDO::ATTR_PERSISTENT => $persistent,
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_TIMEOUT => $timeoutSeconds,
@@ -173,7 +174,8 @@ function ghp_db_status(int $timeoutSeconds = 2): array
     }
 
     try {
-        $pdo = ghp_db_connect($timeoutSeconds);
+        // The read-only status probe reuses a connection on each PHP thread.
+        $pdo = ghp_db_connect($timeoutSeconds, persistent: true);
         $row = $pdo->query("SELECT current_database() AS db, current_setting('server_version') AS version")->fetch();
 
         $status['connected'] = true;

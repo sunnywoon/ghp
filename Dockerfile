@@ -3,7 +3,7 @@
 # Multi-stage production Dockerfile for ghp.
 #
 # Follows the repository's embedded production convention:
-#   - Compiles ./cmd/server with -tags=embedphp,nomercure,nowatcher so public/
+#   - Compiles the application module launcher ./cmd/server with -tags=embedphp,nomercure,nowatcher so public/
 #     and php/ are embedded inside the single /usr/local/bin/ghp binary.
 #   - Uses official php:8.6-zts-bookworm (an alias of the ZTS + Embed CLI image)
 #     and golang:1.27-bookworm so `docker build` / `docker compose up --build`
@@ -68,7 +68,7 @@ RUN set -eux; \
 	export CGO_LDFLAGS="-L${PHP_LIB_DIR} $(php-config --ldflags) $(php-config --libs)"; \
 	go build \
 		-tags=embedphp,nomercure,nowatcher \
-		-ldflags="-s -w -X github.com/sunnywoon/ghp/internal/phpext.Version=${GHP_VERSION}" \
+		-ldflags="-s -w -X github.com/sunnywoon/ghp/app/phpext.Version=${GHP_VERSION}" \
 		-o /out/ghp \
 		./cmd/server
 

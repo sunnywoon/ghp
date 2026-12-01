@@ -16,8 +16,12 @@
 *.test
 coverage.out
 
+vendor/
+**/vendor/
+
 /static-php-cli/
 /build/static-php-cli/
+/build/prebuilt/
 /build/buildroot/
 /build/downloads/
 /build/source/
@@ -26,6 +30,10 @@ coverage.out
 /downloads/
 /source/
 /spc
+.spc.cache.php
+**/.spc.cache.php
+log/
+**/log/
 
 .idea/
 .vscode/

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/dunglas/frankenphp"
-	"github.com/sunnywoon/ghp/internal/phpext"
+	"github.com/sunnywoon/ghp/app/phpext"
 )
 
 func TestExtensionFunctions(t *testing.T) {

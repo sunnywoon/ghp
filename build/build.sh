@@ -36,7 +36,7 @@ usage() {
 
   go build -tags=embedphp,nomercure,nowatcher -o dist/ghp ./cmd/server
 
-把 public/ 与 php/ 嵌入可执行文件，并链接 libphp.a。
+链接 libphp.a，并将应用 PHP 源码和框架的 php/internal/call.php 一并嵌入可执行文件。
 embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共享库无关。
 
 选项:
@@ -147,6 +147,7 @@ Linux)
 	;;
 esac
 
+# The web module needs index.php; the framework needs bootstrap and its private entry.
 for required in public/index.php php/bootstrap.php php/internal/call.php; do
 	[[ -f ${ROOT}/${required} ]] || die "缺少 ${ROOT}/${required}，embedphp 需要把它们打进二进制。"
 done

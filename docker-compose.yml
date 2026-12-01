@@ -8,9 +8,11 @@ services:
       args:
         GHP_VERSION: ${GHP_VERSION:-dev}
     ports:
-      - "${GHP_PORT:-8080}:8080"
+      - "127.0.0.1:${GHP_PORT:-8080}:8080"
     environment:
       GHP_ADDR: ":8080"
+      # Optional container listener. Only the web port is published by default.
+      GHP_INTERNAL_ADDR: "${GHP_INTERNAL_ADDR:-}"
       DATABASE_URL: "postgres://${POSTGRES_USER:-ghp}:${POSTGRES_PASSWORD:-CHANGE_ME}@db:5432/${POSTGRES_DB:-ghp}?sslmode=disable"
       # Optional demo that calls a PHP report from a Go ticker.
       GHP_PHP_CALL_EXAMPLE_INTERVAL: "${GHP_PHP_CALL_EXAMPLE_INTERVAL:-}"

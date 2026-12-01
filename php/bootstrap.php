@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+$autoload = __DIR__ . '/vendor/autoload.php';
+if (is_file($autoload)) {
+    require_once $autoload;
+}
+
 require_once __DIR__ . '/db.php';
 
 spl_autoload_register(static function (string $class): void {
@@ -27,6 +32,7 @@ spl_autoload_register(static function (string $class): void {
 // keep working even when DATABASE_URL is unset or the database is unreachable.
 return [
     'name' => 'ghp',
+    'phpcall_classes' => [], // Register callable classes outside App\ here.
     'db' => [
         'configured' => ghp_db_is_configured(),
         'connect' => static fn (int $timeoutSeconds = 2): PDO => ghp_db_connect($timeoutSeconds),

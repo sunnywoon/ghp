@@ -1,11 +1,12 @@
 # 构建脚本
 
-从仓库根目录执行。三个脚本都使用 `set -euo pipefail`，失败时在标准错误输出 `ghp:` 开头的说明。
+从仓库根目录执行。构建和测试脚本失败时会在标准错误输出 `ghp:` 开头的说明。
 
 | 脚本 | 作用 |
 | --- | --- |
 | [`fetch-buildroot.sh`](fetch-buildroot.sh) | 从 GitHub Release 下载 PHP 8.6 Linux x86_64 musl 全静态 buildroot（含 Composer），用 `--ext` 选择常用扩展包 |
-| [`dev.sh`](dev.sh) | 探测本机 ZTS Embed 的 `php-config`，设置 CGO（musl 静态库自动探测 musl CC）后 `go run`，从磁盘读取 `public/` 与 `php/` |
+| [`dev.sh`](dev.sh) | 探测本机 ZTS Embed 的 `php-config`，设置 CGO（musl 静态库自动探测 musl CC）后 `go run`，启动 `app/modules` 中的服务并从磁盘读取 `public/` 与 `php/` |
+| [`test.sh`](test.sh) | 复用开发脚本的 PHP 与 CGO 探测，对磁盘和嵌入模式运行 `go vet` 与 `go test` |
 | [`spc-build.sh`](spc-build.sh) | 预编译包匹配时跳过编译；否则用 static-php-cli v3 构建启用 ZTS 与 Embed SAPI 的静态 `libphp.a`（Linux 默认 `LIBC=musl`） |
 | [`build.sh`](build.sh) | 优先链接预编译 musl 包。没有匹配包时调用 `spc-build.sh`，用 `embedphp` 标签嵌入 PHP 源码并输出单个全静态可执行文件 |
 | [`package-buildroot.sh`](package-buildroot.sh) | 维护者用：把本机已编好的 musl 静态 buildroot 和 Composer 打成 Release 归档 |
@@ -70,12 +71,10 @@ GHP_BUILDROOT_VARIANT=ext ./build/package-buildroot.sh
 
 1. `PHP_CONFIG`（设置后不再继续探测；不合格则直接退出）
 2. 所选预编译包的 `bin/php-config`（精简包或常用扩展包）
-3. `/usr/local/php/bin/php-config`
-4. `/tmp/ghp-php.*/install/bin/php-config`（修改时间最新的优先）
-5. 所选 spc 工作目录下的 `buildroot/bin/php-config`
-6. `PATH` 中的 `php-config`
+3. 项目内 `build/buildroot/bin/php-config` 和所选 spc 工作目录下的 `buildroot/bin/php-config`
+4. `/usr/local/php/bin`、`/usr/local/bin`、`/usr/bin`、`/opt/homebrew/bin` 中的 `php-config`
 
-本项目开发机的 `/usr/local/php` 是 PHP 7.4 NTS，自动探测会跳过。可通过 `PHP_CONFIG` 指向另一套 ZTS Embed 安装。
+共享临时目录中的安装须显式设置 `PHP_CONFIG`。
 
 有 `libphp.so`（或 `.dylib`）时按共享库链接，并设置 `LD_LIBRARY_PATH`（macOS 为 `DYLD_LIBRARY_PATH`）。只有 `libphp.a` 时改为静态链接。两种方式都执行：
 
@@ -83,9 +82,11 @@ GHP_BUILDROOT_VARIANT=ext ./build/package-buildroot.sh
 go run -tags=nomercure,nowatcher ./cmd/server
 ```
 
-`GHP_ADDR` 覆盖监听地址，默认 `127.0.0.1:8080`。`GHP_ROOT` 指定同时包含 `public/` 与 `php/` 的目录；相对路径按调用脚本时的工作目录解析，脚本随后会切到仓库根目录。
+`./cmd/server` 通过 `app/modules/modules.go` 启动应用模块。`GHP_ADDR` 设置 Web 地址，默认 `127.0.0.1:8080`。`GHP_INTERNAL_ADDR` 设置第二个服务的地址，留空时关闭。`GHP_ROOT` 指定同时包含 `public/` 与 `php/` 的目录；相对路径按调用脚本时的工作目录解析，脚本随后会切到仓库根目录。
 
-开发模式和 `embedphp` 打包模式都可用 [`phpcall.Call`](../internal/phpcall/call.go) 从 Go 调用 PHP 实例方法。入口和 bootstrap 随 `php/` 一起从磁盘加载或打包进二进制。可设置 `GHP_PHP_CALL_EXAMPLE_INTERVAL=5s` 开启 `time.Ticker` 调用示例，见 [Go 调用 PHP 类方法](../README.md#go-调用-php-类方法)。
+开发模式和 `embedphp` 打包模式都可用 [`phpcall.Call`](../framework/phpcall/call.go) 从 Go 调用 PHP 实例方法。入口和 bootstrap 随 `php/` 一起从磁盘加载或打包进二进制。可设置 `GHP_PHP_CALL_EXAMPLE_INTERVAL=5s` 开启 `time.Ticker` 调用示例，见 [Go 调用 PHP 类方法](../README.md#go-调用-php-类方法)。
+
+运行 `./build/test.sh` 会用同一套 CGO 和链接参数，对 `nomercure,nowatcher` 和 `embedphp,nomercure,nowatcher` 分别执行 `go vet ./...` 和 `go test ./...`，并输出各命令的退出码。Composer 在 `php/` 执行。应用有 `php/composer.json` 时，可运行 `./build/composer install` 生成 `php/vendor/`。嵌入规则和 Docker 打包注意事项见 [生产构建](../README.md#生产构建)。
 
 ## 静态 PHP
 
@@ -159,7 +160,7 @@ Linux 默认 `LIBC=musl`，设置 `SPC_TARGET=<arch>-linux-musl`：若检测到 
 go build -tags=embedphp,nomercure,nowatcher -o dist/ghp ./cmd/server
 ```
 
-`embedphp` 把 `public/` 和 `php/` 打进可执行文件。启动时解包到临时目录，因此运行环境要有可写的 `TMPDIR`。
+`embedphp` 把 `public/` 和 `php/` 打进可执行文件，其中 `php/internal/call.php` 是框架的内部入口。`build.sh` 检查该入口、`php/bootstrap.php` 和 `public/index.php` 都存在。启动时解包到临时目录，因此运行环境要有可写的 `TMPDIR`。
 
 ```sh
 ./build/build.sh --no-spc          # 只用已有产物

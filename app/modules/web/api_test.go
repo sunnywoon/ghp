@@ -1,4 +1,4 @@
-package api_test
+package web
 
 import (
 	"encoding/json"
@@ -6,12 +6,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sunnywoon/ghp/internal/api"
-	"github.com/sunnywoon/ghp/internal/db"
+	"github.com/sunnywoon/ghp/framework/db"
 )
 
 func TestHealthAndHello(t *testing.T) {
-	h := api.Handler()
+	h := newAPIHandler(nil)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
@@ -27,7 +26,7 @@ func TestHealthAndHello(t *testing.T) {
 }
 
 func TestDBStatusUnconfigured(t *testing.T) {
-	h := api.NewHandler(db.Open(""))
+	h := newAPIHandler(db.Open(""))
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/db", nil))
@@ -48,7 +47,7 @@ func TestDBStatusUnreachableReturns503(t *testing.T) {
 	client := db.Open("postgres://ghp:CHANGE_ME@127.0.0.1:1/ghp?sslmode=disable")
 	defer client.Close()
 
-	h := api.NewHandler(client)
+	h := newAPIHandler(client)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/db", nil))
 	if rec.Code != http.StatusServiceUnavailable {

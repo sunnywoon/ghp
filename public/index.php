@@ -17,7 +17,7 @@ header('Content-Type: text/html; charset=utf-8');
 $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $name = $e($app['name']);
 
-// Go-backed PHP extension example (registered in cmd/server/main.go via phpext.Register()).
+// Go-backed PHP extension example (registered by the application web module).
 $goExtLoaded = function_exists('ghp_version') && function_exists('ghp_hello');
 $goExtVersion = $goExtLoaded ? ghp_version() : 'ghp 扩展未加载（仅在 FrankenPHP 运行时可用）';
 $goExtGreeting = $goExtLoaded ? ghp_hello('FrankenPHP') : 'ghp_hello() 未加载';

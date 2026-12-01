@@ -20,10 +20,11 @@ import (
 	"unsafe"
 
 	"github.com/dunglas/frankenphp"
+	"github.com/sunnywoon/ghp/framework/phpext"
 )
 
 // Version is reported by ghp_version() in PHP and can be overridden at build
-// time via -ldflags "-X github.com/sunnywoon/ghp/internal/phpext.Version=...".
+// time via -ldflags "-X github.com/sunnywoon/ghp/app/phpext.Version=...".
 var Version = "dev"
 
 var registerOnce sync.Once
@@ -32,7 +33,7 @@ var registerOnce sync.Once
 // It must be called before frankenphp.Init.
 func Register() {
 	registerOnce.Do(func() {
-		frankenphp.RegisterExtension(unsafe.Pointer(&C.ghp_module_entry))
+		phpext.Register(unsafe.Pointer(&C.ghp_module_entry))
 	})
 }
 

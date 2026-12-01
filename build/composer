@@ -34,4 +34,5 @@ if [ ! -x "$php" ] || [ ! -f "$phar" ]; then
 fi
 export COMPOSER_HOME=${COMPOSER_HOME:-${ROOT}/dist/gocache-buildroot/composer-home}
 mkdir -p "$COMPOSER_HOME"
+cd "${ROOT}/php"
 exec "$php" -n "$phar" "$@"

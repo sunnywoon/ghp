@@ -1,4 +1,4 @@
-// Package db provides a PostgreSQL database/sql example configured via
+// Package db provides PostgreSQL database/sql connections and health checks via
 // environment variables.
 package db
 

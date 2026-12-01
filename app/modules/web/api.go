@@ -1,17 +1,13 @@
-package api
+package web
 
 import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/sunnywoon/ghp/internal/db"
+	"github.com/sunnywoon/ghp/framework/db"
 )
 
-func Handler() http.Handler {
-	return NewHandler(nil)
-}
-
-func NewHandler(dbClient *db.Client) http.Handler {
+func newAPIHandler(dbClient *db.Client) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
