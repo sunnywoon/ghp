@@ -4,6 +4,25 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'App\\';
+    if (!str_starts_with($class, $prefix)) {
+        return;
+    }
+
+    $relative = substr($class, strlen($prefix));
+    foreach (explode('\\', $relative) as $part) {
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $part)) {
+            return;
+        }
+    }
+
+    $file = __DIR__ . '/src/' . str_replace('\\', '/', $relative) . '.php';
+    if (is_file($file)) {
+        require $file;
+    }
+});
+
 // Shared PHP initialization belongs here. Database helpers are lazy so requests
 // keep working even when DATABASE_URL is unset or the database is unreachable.
 return [

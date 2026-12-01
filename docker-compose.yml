@@ -12,6 +12,8 @@ services:
     environment:
       GHP_ADDR: ":8080"
       DATABASE_URL: "postgres://${POSTGRES_USER:-ghp}:${POSTGRES_PASSWORD:-CHANGE_ME}@db:5432/${POSTGRES_DB:-ghp}?sslmode=disable"
+      # Optional demo that calls a PHP report from a Go ticker.
+      GHP_PHP_CALL_EXAMPLE_INTERVAL: "${GHP_PHP_CALL_EXAMPLE_INTERVAL:-}"
     depends_on:
       db:
         condition: service_healthy

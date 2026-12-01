@@ -1,17 +1,18 @@
 # ghp
 
-Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提供 `/api/*`，内嵌的 FrankenPHP 执行 `public/index.php`。示例首页通过同源请求调用 `GET /api/hello`。
+Go 与 PHP 混合应用脚手架。一个 `net/http` 服务处理请求，Go 提供 `/api/*`，内嵌的 FrankenPHP 执行 `public/index.php`。示例首页通过同源请求调用 `GET /api/hello`。同一个进程里的 Go 代码可用 `phpcall.Call` 调用 PHP 类方法。
 
 ## 目录结构
 
 | 路径 | 用途 |
 | --- | --- |
-| `cmd/server/` | HTTP 入口、路由、扩展注册、数据库连接生命周期和 PHP 运行时 |
+| `cmd/server/` | HTTP 入口、路由、扩展注册、数据库连接生命周期、PHP 运行时和可选的调用示例 |
 | `internal/api/` | Go API，提供 `GET /api/health`、`GET /api/hello` 和 `GET /api/db` |
+| `internal/phpcall/` | Go 调用 PHP 实例方法的 API |
 | `internal/db/` | Go PostgreSQL（`database/sql` + `pgx/v5/stdlib`）连接与健康检查示例 |
 | `internal/phpext/` | Go 暴露函数给 PHP 的扩展示例（`ghp_version()`、`ghp_hello()`） |
 | `public/` | PHP Web 根目录，`index.php` 负责页面路由与功能演示 |
-| `php/` | Web 根目录之外的 PHP 应用代码，`bootstrap.php` 共享初始化，`db.php` 提供 PDO PostgreSQL 示例 |
+| `php/` | Web 根目录之外的 PHP 应用代码。`bootstrap.php` 共享初始化，`db.php` 提供 PDO PostgreSQL 示例，`internal/call.php` 是内部调用入口，`src/` 存放自动加载的 PHP 类 |
 | `source_disk.go`、`source_embed.go` | 开发与生产构建的 PHP 源码路径解析 |
 | `build/` | `fetch-buildroot.sh`、`dev.sh`、`spc-build.sh`、`build.sh`、`composer`，见 [build/README.md](build/README.md) |
 | `Dockerfile`、`docker-compose.yml` | 多阶段生产镜像构建与本地应用 + PostgreSQL 编排示例 |
@@ -84,7 +85,7 @@ Go 的 PostgreSQL 示例使用纯 Go 的 pgx 驱动。PHP 的 PDO 示例需要�
 GHP_BUILDROOT_VARIANT=ext ./build/build.sh --no-spc
 ```
 
-启动时把内嵌源码解包到私有临时目录，运行环境需要可写的临时目录，可用 `TMPDIR` 指定。生产构建从该目录解析 PHP 文件，保持两个子目录的相对布局。正常退出时先结束 HTTP 请求，再关闭 PHP 运行时并清理临时目录。
+启动时把内嵌源码解包到私有临时目录，运行环境需要可写的临时目录，可用 `TMPDIR` 指定。生产构建从该目录解析 PHP 文件，保持两个子目录的相对布局。正常退出时先结束 HTTP 请求，并等待正在执行的 Go 调用 PHP 请求结束，再关闭 PHP 运行时并清理临时目录。
 
 脚本参数、doctor 行为和链接选项见 [build/README.md](build/README.md)。
 
@@ -119,6 +120,38 @@ docker run --rm -p 127.0.0.1:8080:8080 ghp:latest
 - **Go 侧**（[`internal/db/db.go`](internal/db/db.go)）：使用标准库 `database/sql` 与纯 Go 驱动 `github.com/jackc/pgx/v5/stdlib`，在 `cmd/server/main.go` 中延迟初始化连接池并在退出时关闭；[`GET /api/db`](internal/api/api.go) 返回 JSON 格式连接状态。
 - **PHP 侧**（[`php/db.php`](php/db.php)）：经 [`php/bootstrap.php`](php/bootstrap.php) 引入，提供 `$app['db']['connect']()` 与 `$app['db']['status']()`，基于 `PDO`（`pdo_pgsql`）连接数据库。
 - **状态检查**：未配置数据库时，首页和 `/api/db` 显示未配置。配置了数据库但 Go 连接失败时，`/api/db` 返回 HTTP 503。`pdo_pgsql` 缺失时，已配置数据库的 PHP 首页会显示缺少扩展，Go API 仍可独立连接。
+
+## Go 调用 PHP 类方法
+
+服务启动时会初始化 `phpcall`。在仓库内的 Go handler、goroutine 或其他代码中，导入 `github.com/sunnywoon/ghp/internal/phpcall` 即可调用。返回值是 `json.RawMessage`，可用 `json.Unmarshal` 解码。
+
+```go
+result, err := phpcall.Call(ctx, `App\Example\Report`, "run", map[string]any{"foo": 1})
+if err != nil {
+    return err
+}
+fmt.Println(string(result))
+```
+
+把自己的 PHP 类加入 [`php/bootstrap.php`](php/bootstrap.php) 的自动加载范围即可。默认映射下，`App\Example\Report` 对应 `php/src/Example/Report.php`。入口也支持 bootstrap 安装的其他自动加载器。构造函数可以无参或接收 `array $app`，公开实例方法可以无参或接收 `array $args`。Go 可传 map、slice 或 `nil`，分别对应 PHP 关联数组、列表或空数组。方法的返回值应可编码为 JSON。
+
+独立的 Go 命令也可从 `ghp.PHPSourceRoot()` 获取源码根目录，调用 `phpcall.Init(root)` 初始化 FrankenPHP。退出时先调用 `Init` 返回的关闭函数，再执行源码清理函数。
+
+[`php/internal/call.php`](php/internal/call.php) 只由进程内独立的 FrankenPHP server 执行。它先用该 server 持有的随机令牌校验请求头，再加载 `bootstrap.php`。公开 HTTP 只能访问 `public/` 下的前端入口。类名和方法名应由可信 Go 代码提供。
+
+### 用 time.Ticker 定期调用的示例
+
+[`cmd/server/php_example.go`](cmd/server/php_example.go) 每次 tick 直接调用 [`App\Example\Report::run`](php/src/Example/Report.php) 并记录结果。示例默认关闭，设置间隔后在第一次 tick 开始调用。
+
+```sh
+GHP_PHP_CALL_EXAMPLE_INTERVAL=5s ./build/dev.sh
+```
+
+Docker Compose 和打包后的可执行文件读同一个示例开关。仅需单次调用时，直接使用上面的 Go API。
+
+`Report::run` 从 bootstrap 注入的 `$app['db']` 取连接，查询当前库名和 `now()`。未设置 `DATABASE_URL` 或 PHP 专用 DSN 时返回未配置。PHP 查库需 `pdo_pgsql`（常用扩展包或 Docker 镜像）。
+
+每次调用使用普通 PHP 请求。context 的截止时间会设置 PHP 执行时限，阻塞式数据库或扩展调用可能要等自身返回。调用出错时，Go 收到错误；PHP 调用目标应通过返回值交付数据。
 
 ## Go 暴露函数给 PHP 的扩展示例
 

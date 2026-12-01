@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/sunnywoon/ghp"
 	"github.com/sunnywoon/ghp/internal/api"
 	"github.com/sunnywoon/ghp/internal/db"
+	"github.com/sunnywoon/ghp/internal/phpcall"
 	"github.com/sunnywoon/ghp/internal/phpext"
 )
 
@@ -53,6 +55,11 @@ func run() error {
 		return fmt.Errorf("configure PHP server: %w", err)
 	}
 
+	exampleInterval, err := phpExampleInterval()
+	if err != nil {
+		return err
+	}
+
 	addr := os.Getenv("GHP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
@@ -65,10 +72,11 @@ func run() error {
 
 	// Register Go-backed PHP extensions before starting the runtime.
 	phpext.Register()
-	if err := frankenphp.Init(frankenphp.WithServer(pages)); err != nil {
-		return fmt.Errorf("start PHP runtime: %w", err)
+	shutdownPHP, err := phpcall.Init(root, frankenphp.WithServer(pages))
+	if err != nil {
+		return err
 	}
-	defer frankenphp.Shutdown()
+	defer shutdownPHP()
 
 	dbClient := db.OpenFromEnv()
 	defer func() {
@@ -96,6 +104,16 @@ func run() error {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
+	}
+
+	if exampleInterval > 0 {
+		exampleCtx, cancelExample := context.WithCancel(ctx)
+		var example sync.WaitGroup
+		example.Go(func() { runPHPExample(exampleCtx, exampleInterval, phpcall.Call) })
+		defer func() {
+			cancelExample()
+			example.Wait()
+		}()
 	}
 
 	slog.Info("HTTP server listening", "address", listener.Addr())

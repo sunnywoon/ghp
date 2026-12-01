@@ -147,7 +147,7 @@ Linux)
 	;;
 esac
 
-for required in public/index.php php/bootstrap.php; do
+for required in public/index.php php/bootstrap.php php/internal/call.php; do
 	[[ -f ${ROOT}/${required} ]] || die "缺少 ${ROOT}/${required}，embedphp 需要把它们打进二进制。"
 done
 

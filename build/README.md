@@ -85,6 +85,8 @@ go run -tags=nomercure,nowatcher ./cmd/server
 
 `GHP_ADDR` 覆盖监听地址，默认 `127.0.0.1:8080`。`GHP_ROOT` 指定同时包含 `public/` 与 `php/` 的目录；相对路径按调用脚本时的工作目录解析，脚本随后会切到仓库根目录。
 
+开发模式和 `embedphp` 打包模式都可用 [`phpcall.Call`](../internal/phpcall/call.go) 从 Go 调用 PHP 实例方法。入口和 bootstrap 随 `php/` 一起从磁盘加载或打包进二进制。可设置 `GHP_PHP_CALL_EXAMPLE_INTERVAL=5s` 开启 `time.Ticker` 调用示例，见 [Go 调用 PHP 类方法](../README.md#go-调用-php-类方法)。
+
 ## 静态 PHP
 
 ```sh

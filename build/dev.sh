@@ -52,6 +52,7 @@ public/ 与 php/ 启动开发服务器:
   GHP_BUILDROOT_VARIANT  minimal（默认）或 ext（常用扩展）
   GHP_ADDR     监听地址，默认 127.0.0.1:8080
   GHP_ROOT     同时包含 public/ 与 php/ 的目录。相对路径按调用时的工作目录解析
+  GHP_PHP_CALL_EXAMPLE_INTERVAL  可选 Go 调用 PHP 示例的 tick 间隔，例如 5s。默认关闭
 
 选项:
   -h, --help   显示此说明
