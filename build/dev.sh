@@ -18,6 +18,7 @@ trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091
 source "${ROOT}/build/buildroot-lib.sh"
+WORK=$(ghp_spc_work_dir "$ROOT")
 
 usage() {
 	cat <<'EOF'
@@ -36,10 +37,10 @@ public/ 与 php/ 启动开发服务器:
 
 探测顺序。PHP_CONFIG 已设置时不再继续往下找:
   1. 环境变量 PHP_CONFIG
-  2. build/prebuilt/php-8.6/bin/php-config（./build/fetch-buildroot.sh 的产物）
+  2. 所选预编译包的 bin/php-config（./build/fetch-buildroot.sh 的产物）
   3. /usr/local/php/bin/php-config
   4. /tmp/ghp-php.*/install/bin/php-config（修改时间新的优先）
-  5. build/static-php-cli/buildroot/bin/php-config
+  5. 所选 spc 工作目录下的 buildroot/bin/php-config
   6. PATH 中的 php-config
 
 有共享库时优先按共享库方式链接，并设置 LD_LIBRARY_PATH
@@ -48,6 +49,7 @@ public/ 与 php/ 启动开发服务器:
 
 环境变量:
   PHP_CONFIG   指定 php-config。不合格时直接失败，不会静默改用其他安装
+  GHP_BUILDROOT_VARIANT  minimal（默认）或 ext（常用扩展）
   GHP_ADDR     监听地址，默认 127.0.0.1:8080
   GHP_ROOT     同时包含 public/ 与 php/ 的目录。相对路径按调用时的工作目录解析
 
@@ -205,7 +207,7 @@ select_php_config() {
 	while IFS= read -r pc; do
 		[[ -n $pc ]] && candidates+=("$pc")
 	done < <(newest_tmp_php_configs)
-	candidates+=("${ROOT}/build/static-php-cli/buildroot/bin/php-config")
+	candidates+=("${WORK}/buildroot/bin/php-config")
 	if path_pc=$(command -v php-config 2>/dev/null); then
 		candidates+=("$path_pc")
 	fi
@@ -295,7 +297,7 @@ static)
 	log "使用 PHP ${version} ZTS Embed 静态库（LIBC=${php_libc}，没有 libphp.so）"
 	log "php-config: ${pc}"
 	if [[ $(uname -s) == Linux && $php_libc == musl ]]; then
-		if ! ghp_setup_musl_cgo "${ROOT}/build/static-php-cli"; then
+		if ! ghp_setup_musl_cgo "$WORK"; then
 			die "选中的 ${pc} 按 musl 构建，不能用 glibc gcc 链接。请安装 x86_64-linux-musl-gcc（如 /usr/local/musl/bin）、musl-gcc 或 zig，或设置 CC。"
 		fi
 		log "C 编译器: ${CC}"

@@ -4,7 +4,7 @@
 
 | 脚本 | 作用 |
 | --- | --- |
-| [`fetch-buildroot.sh`](fetch-buildroot.sh) | 从 GitHub Release 下载 PHP 8.6 Linux x86_64 musl 全静态 buildroot（含 Composer）到 `build/prebuilt/php-8.6/` |
+| [`fetch-buildroot.sh`](fetch-buildroot.sh) | 从 GitHub Release 下载 PHP 8.6 Linux x86_64 musl 全静态 buildroot（含 Composer），用 `--ext` 选择常用扩展包 |
 | [`dev.sh`](dev.sh) | 探测本机 ZTS Embed 的 `php-config`，设置 CGO（musl 静态库自动探测 musl CC）后 `go run`，从磁盘读取 `public/` 与 `php/` |
 | [`spc-build.sh`](spc-build.sh) | 预编译包匹配时跳过编译；否则用 static-php-cli v3 构建启用 ZTS 与 Embed SAPI 的静态 `libphp.a`（Linux 默认 `LIBC=musl`） |
 | [`build.sh`](build.sh) | 优先链接预编译 musl 包。没有匹配包时调用 `spc-build.sh`，用 `embedphp` 标签嵌入 PHP 源码并输出单个全静态可执行文件 |
@@ -19,19 +19,44 @@
 ./build/build.sh --no-spc
 ```
 
-`fetch-buildroot.sh` 按 [`php-buildroot.lock`](php-buildroot.lock) 校验 sha256。私有仓库用已登录的 `gh` 下载。本地试跑可以设 `GHP_BUILDROOT_URL` 指向 `.tar.zst`。`GHP_SKIP_PREBUILT=1` 强制走 static-php-cli。预编译包的静态扩展是默认列表，不含 `pdo_pgsql`；要改扩展就设置 `PHP_EXTENSIONS`，脚本会改走本地编译。
+`fetch-buildroot.sh` 按 [`php-buildroot.lock`](php-buildroot.lock) 校验 sha256。私有仓库用已登录的 `gh` 下载。本地试跑可以设 `GHP_BUILDROOT_URL` 指向 `.tar.zst`。用 `--ext` 拉取常用扩展包，再用 `GHP_BUILDROOT_VARIANT=ext` 选择相应的包；也可以先导出该变量，再运行所有构建命令。
 
-| 项 | 值 |
-| --- | --- |
-| Release | <https://github.com/sunnywoon/ghp/releases/tag/php-buildroot-8.6.0-linux-x86_64-musl> |
-| Tag | `php-buildroot-8.6.0-linux-x86_64-musl` |
-| 文件 | `ghp-php-buildroot-8.6.0-linux-x86_64-musl.tar.zst` |
-| sha256 | `ba0d70a1b0189720d67be255424ddd0c2c965a9b0a515918d55f58617524800d` |
-| 目标平台 | Linux x86_64（musl 全静态，不依赖特定 glibc 版本，不再要求 `GLIBC_2.38`） |
+```sh
+./build/fetch-buildroot.sh --ext
+GHP_BUILDROOT_VARIANT=ext ./build/composer --version
+GHP_BUILDROOT_VARIANT=ext ./build/build.sh --no-spc
+```
+
+| 项 | 精简包（`minimal`，默认） | 常用扩展包（`ext`） |
+| --- | --- | --- |
+| Release | [`php-buildroot-8.6.0-linux-x86_64-musl`](https://github.com/sunnywoon/ghp/releases/tag/php-buildroot-8.6.0-linux-x86_64-musl) | [`php-buildroot-8.6.0-linux-x86_64-musl-ext`](https://github.com/sunnywoon/ghp/releases/tag/php-buildroot-8.6.0-linux-x86_64-musl-ext) |
+| 归档 | `ghp-php-buildroot-8.6.0-linux-x86_64-musl.tar.zst` | `ghp-php-buildroot-8.6.0-linux-x86_64-musl-ext.tar.zst` |
+| 压缩体积 | 49,833,008 B（47.5 MiB） | 132,342,966 B（126.2 MiB） |
+| sha256 | `ba0d70a1b0189720d67be255424ddd0c2c965a9b0a515918d55f58617524800d` | `eecabd2752b97b0acb7565c338d39a405138b017e3bca3ee6b60f3aed824b318` |
+| 解压目录 | `build/prebuilt/php-8.6/` | `build/prebuilt/php-8.6-ext/` |
 
 兼容范围：Debian 12（glibc 2.36）、较新 Ubuntu、Alpine 等 Linux x86_64 环境可直接运行包内 `bin/php`、Composer 以及链接出的 `dist/ghp`。未覆盖 ARM（aarch64）、32 位架构、macOS / Windows 及极老内核。
 
-包内 `bin/php` 是 musl 全静态 ZTS CLI，带 `iconv` 和 `openssl`，供 `bin/composer` 使用。CLI 没有 `curl` 扩展，Composer 通过 openssl 的 https 流下载依赖。`lib/libphp.a` 仍是默认扩展的 Embed 静态库，链接进 `dist/ghp` 的是这份静态库，不是 CLI 的额外扩展。
+精简包的 Embed 扩展为 `ctype,filter,opcache,phar,posix,tokenizer,zlib`，CLI 额外包含 `iconv` 和 `openssl`。两个包的 `bin/composer` 均使用包内全静态 CLI 运行官方 `composer.phar`。访问 HTTPS 时，运行环境需要根证书（例如系统的 `ca-certificates`）。
+
+常用扩展包的 CLI 和 Embed 都包含精简包的 Embed 扩展，以及以下模块。
+
+- 网络和字符处理：`openssl,curl,mbstring,iconv,sodium`
+- 常规：`fileinfo,bcmath,session,sockets,zip,bz2,gmp,gettext`
+- XML：`libxml,xml,simplexml,dom,xmlreader,xmlwriter`
+- 图像和国际化：`gd,exif,intl`
+- 数据库：`pdo,mysqlnd,pdo_mysql,mysqli,pdo_pgsql,pgsql,pdo_sqlite,sqlite3`
+
+PHP 自带的模块（如 `Core`、`date`、`json`、`pcre`）也随包提供，完整 CLI 列表见包内 `manifest.json`。常用包的 `mbstring` 使用 static-php-cli 的默认配置，未启用 `mb_ereg*`。`gd` 支持 PNG 和 GIF 等格式，未启用 JPEG、WebP 或 AVIF。两种包都未包含 `swoole`、`imagick` 或 `ffi`。APCu 5.1.28 和 phpredis 6.3.0 与 PHP 8.6.0 的 C API 不兼容，本次常用包未收录。
+
+维护者可在 Linux x86_64 上使用现有 `build/spc` 构建并打包常用扩展包。
+
+```sh
+GHP_BUILDROOT_VARIANT=ext PHP_VERSION=8.6.0 GHP_SKIP_PREBUILT=1 ./build/spc-build.sh
+GHP_BUILDROOT_VARIANT=ext ./build/package-buildroot.sh
+```
+
+打包会在 `dist/` 写入归档与校验和文件，并更新所选包在 lock 里的 sha256。
 
 `spc-build.sh` 不使用 `--build-frankenphp`。那个选项会生成带 Caddy 的上游 FrankenPHP 可执行文件。本仓库把静态 `libphp` 链进自己的 `./cmd/server`。
 
@@ -44,10 +69,10 @@
 探测顺序如下。只有 PHP ≥ 8.2、configure 含 `--enable-zts`（或 `--enable-maintainer-zts`）和 `--enable-embed`、头文件含 `Zend/zend_modules.h` 且定义了 `ZTS`、并且 `lib/` 或 `lib64/` 里有 `libphp` 的安装才会被选中。
 
 1. `PHP_CONFIG`（设置后不再继续探测；不合格则直接退出）
-2. `build/prebuilt/php-8.6/bin/php-config`（`./build/fetch-buildroot.sh`）
+2. 所选预编译包的 `bin/php-config`（精简包或常用扩展包）
 3. `/usr/local/php/bin/php-config`
 4. `/tmp/ghp-php.*/install/bin/php-config`（修改时间最新的优先）
-5. `build/static-php-cli/buildroot/bin/php-config`
+5. 所选 spc 工作目录下的 `buildroot/bin/php-config`
 6. `PATH` 中的 `php-config`
 
 本项目开发机的 `/usr/local/php` 是 PHP 7.4 NTS，自动探测会跳过。可通过 `PHP_CONFIG` 指向另一套 ZTS Embed 安装。
@@ -97,12 +122,13 @@ GHP_SPC_AUTO_FIX=1 ./build/spc-build.sh
 | `build/static-php-cli/ghp-link.env` | `build.sh` 读取的 CGO 参数 |
 | `build/static-php-cli/build.log` | 构建日志 |
 
-这些目录、`build/spc` 和 `build/prebuilt/` 已列在仓库根目录的 `.gitignore` 中。`spc` 会在当前目录写入 `.spc.cache.php` 和 `log/`，因此脚本始终在 `build/static-php-cli/` 里调用它。已有产物与 `PHP_VERSION`、`PHP_EXTENSIONS`、`LIBC` 一致时，脚本直接返回。匹配的预编译包优先于这次检查。
+这些目录、`build/spc` 和 `build/prebuilt/` 已列在仓库根目录的 `.gitignore` 中。`spc` 在所选工作目录写入 `.spc.cache.php` 和 `log/`。精简包默认使用 `build/static-php-cli/`，常用扩展包默认使用 `dist/gocache-spc-ext/`，可用 `GHP_SPC_WORK` 覆盖。已有产物与 `PHP_VERSION`、`PHP_EXTENSIONS`、`LIBC` 一致时，脚本直接返回。匹配的预编译包优先于这次检查，可用 `GHP_SKIP_PREBUILT=1` 跳过。
 
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
 | `PHP_VERSION` | `8.6` | 传给 `--dl-with-php`，可用 `8.6` 或 `8.6.0` |
-| `PHP_EXTENSIONS` | `ctype,filter,opcache,phar,posix,tokenizer,zlib` | 静态编进 PHP 的扩展 |
+| `GHP_BUILDROOT_VARIANT` | `minimal` | 设为 `ext` 可选用常用扩展包及对应源码构建配置 |
+| `PHP_EXTENSIONS` | 所选包的扩展列表 | 可覆盖源码编译的静态扩展 |
 | `LIBC` | `musl` | Linux：`musl`（默认，完全静态、无 glibc 版本依赖）；`gnu` 用本机 GCC，动态依赖本机 glibc |
 | `CLEAN=1` | 空 | 删除下载缓存、源码和 `buildroot` |
 | `GHP_SPC` | `build/spc` | 改用已有的 `spc` |
@@ -140,11 +166,11 @@ OUTPUT=bin/ghp ./build/build.sh    # 相对路径相对于仓库根目录
 
 `dist/` 和 `bin/` 已被 `.gitignore` 忽略。
 
-默认扩展列表不含 `pdo_pgsql`。要运行 PHP 侧的 PostgreSQL 示例，在默认列表中加入 `pdo,pdo_pgsql` 并重编：
+要运行 PHP 侧的 PostgreSQL 示例，使用包含 `pdo_pgsql` 的常用扩展包。
 
 ```sh
-PHP_EXTENSIONS=ctype,filter,opcache,phar,posix,tokenizer,zlib,pdo,pdo_pgsql \
-  ./build/build.sh --force
+./build/fetch-buildroot.sh --ext
+GHP_BUILDROOT_VARIANT=ext ./build/build.sh --no-spc
 ```
 
 默认的 Linux 产物按 `LIBC=musl` 全静态链接 PHP、扩展库与 C 运行时，**不再依赖系统 glibc（`ldd` 显示 `not a dynamic executable`）**。`build.sh` 与 `dev.sh` 在未显式设置 `CC` 时会自动按顺序探测：
@@ -155,5 +181,7 @@ PHP_EXTENSIONS=ctype,filter,opcache,phar,posix,tokenizer,zlib,pdo,pdo_pgsql \
 4. `zig cc -target x86_64-linux-musl`
 
 找不到任何 musl 编译器时脚本会直接失败并提示安装或设置 `CC`（也可显式使用 `LIBC=gnu ./build/build.sh --force` 退回本机 glibc 构建）。生成 musl 产物后，`build.sh` 还会用 `readelf -l` 校验不含 `INTERP`/`DYNAMIC` 动态段。
+
+常用扩展包的 `intl` 依赖 ICU，链接时需要 musl 工具链提供对应的静态 C++ 运行库。可使用完整的 `x86_64-linux-musl-gcc` 交叉工具链。
 
 CGO 链接在 Linux 上把 `libphp` 放进 `-Wl,--whole-archive`，并加上 `-Wl,--allow-multiple-definition`（musl 模式配合 `-ldflags '-linkmode external -extldflags "-static -Wl,--allow-multiple-definition"'`）。FrankenPHP 的 cgo 指令本身还带有一次 `-lphp`，第二次链接需要这个选项才能通过。

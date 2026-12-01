@@ -27,7 +27,11 @@ ghp_buildroot_lock_file() {
 }
 
 ghp_load_buildroot_lock() {
-	local file line key value
+	local file line key value variant=${GHP_BUILDROOT_VARIANT:-minimal}
+	case $variant in
+	minimal | ext) ;;
+	*) die "GHP_BUILDROOT_VARIANT 只能是 minimal 或 ext，当前为 ${variant}" ;;
+	esac
 	file=$(ghp_buildroot_lock_file)
 	[[ -f $file ]] || die "找不到 ${file}"
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -38,6 +42,15 @@ ghp_load_buildroot_lock() {
 		key=${line%%=*}
 		value=${line#*=}
 		[[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "php-buildroot.lock 含非法键: ${key}"
+		case $key in
+		GHP_BUILDROOT_EXT_*)
+			[[ $variant == ext ]] || continue
+			key=GHP_BUILDROOT_${key#GHP_BUILDROOT_EXT_}
+			;;
+		GHP_BUILDROOT_TAG | GHP_BUILDROOT_ASSET | GHP_BUILDROOT_EXTENSIONS | GHP_BUILDROOT_SHA256)
+			[[ $variant == minimal ]] || continue
+			;;
+		esac
 		if [[ -z ${!key-} ]]; then
 			printf -v "$key" '%s' "$value"
 			export "$key"
@@ -52,8 +65,26 @@ ghp_load_buildroot_lock() {
 	: "${GHP_BUILDROOT_LIBC:?}"
 }
 
+ghp_spc_work_dir() {
+	local root=$1
+	case ${GHP_BUILDROOT_VARIANT:-minimal} in
+	minimal) printf '%s\n' "${GHP_SPC_WORK:-${root}/build/static-php-cli}" ;;
+	ext) printf '%s\n' "${GHP_SPC_WORK:-${root}/dist/gocache-spc-ext}" ;;
+	*) die "GHP_BUILDROOT_VARIANT 只能是 minimal 或 ext，当前为 ${GHP_BUILDROOT_VARIANT}" ;;
+	esac
+}
+
+ghp_default_extensions() {
+	if [[ ${GHP_BUILDROOT_VARIANT:-minimal} == ext ]]; then
+		ghp_load_buildroot_lock
+		printf '%s\n' "$GHP_BUILDROOT_EXTENSIONS"
+	else
+		printf '%s\n' ctype,filter,opcache,phar,posix,tokenizer,zlib
+	fi
+}
+
 ghp_prebuilt_dir() {
-	local root
+	local root suffix=
 	root=$(ghp_repo_root)
 	ghp_load_buildroot_lock
 	if [[ -n ${GHP_PREBUILT_DIR:-} ]]; then
@@ -64,7 +95,8 @@ ghp_prebuilt_dir() {
 		fi
 		return 0
 	fi
-	printf '%s\n' "${root}/build/prebuilt/php-${GHP_BUILDROOT_PHP_SERIES}"
+	[[ ${GHP_BUILDROOT_VARIANT:-minimal} != ext ]] || suffix=-ext
+	printf '%s\n' "${root}/build/prebuilt/php-${GHP_BUILDROOT_PHP_SERIES}${suffix}"
 }
 
 ghp_default_buildroot_url() {

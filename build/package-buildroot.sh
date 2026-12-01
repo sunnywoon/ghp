@@ -19,7 +19,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091
 source "${ROOT}/build/buildroot-lib.sh"
 
-EMBED_ROOT=${GHP_EMBED_BUILDROOT:-${ROOT}/build/static-php-cli/buildroot}
+WORK=$(ghp_spc_work_dir "$ROOT")
+EMBED_ROOT=${GHP_EMBED_BUILDROOT:-${WORK}/buildroot}
 COMPOSER_WORK=${GHP_COMPOSER_WORK:-${ROOT}/dist/gocache-buildroot/spc-composer}
 COMPOSER_EXTENSIONS=${GHP_COMPOSER_EXTENSIONS:-ctype,filter,iconv,openssl,phar,tokenizer,zlib}
 CACHE=${ROOT}/dist/gocache-buildroot
@@ -30,18 +31,19 @@ usage() {
 用法: build/package-buildroot.sh
 
 把已经编好的 musl 静态 ZTS Embed buildroot 打成 Linux x86_64 预编译包，并放入官方
-composer.phar。libphp.a 保持现有默认扩展。bin/php 是另一份带 iconv 与 openssl
-的 musl 静态 ZTS CLI，否则 Composer 无法启动，也无法访问 https。
+composer.phar。精简包使用额外带 iconv 与 openssl 的 CLI 来运行 Composer。
+常用扩展包使用同一次构建的 Embed 和 CLI。
 
 输出（已被 .gitignore 忽略）:
-  dist/ghp-php-buildroot-<version>-linux-x86_64-musl.tar.zst
-  dist/ghp-php-buildroot-<version>-linux-x86_64-musl.tar.zst.sha256
+  dist/ghp-php-buildroot-<version>-linux-x86_64-musl[-ext].tar.zst
+  dist/ghp-php-buildroot-<version>-linux-x86_64-musl[-ext].tar.zst.sha256
 
 脚本会把归档的 sha256 写回 build/php-buildroot.lock。归档本身不进 git。
 
 环境变量:
-  GHP_EMBED_BUILDROOT     已有的 Embed buildroot（默认 build/static-php-cli/buildroot）
-  GHP_COMPOSER_PHP        直接使用这个 php CLI，而不是 dist 里的 Composer CLI
+  GHP_BUILDROOT_VARIANT   minimal（默认）或 ext
+  GHP_EMBED_BUILDROOT     已有的 Embed buildroot（默认使用所选方案的 spc 工作目录）
+  GHP_COMPOSER_PHP        精简包专用，指定 Composer 的 PHP CLI
   GHP_COMPOSER_WORK       Composer CLI 的 spc 工作目录
   GHP_SPC                 spc 可执行文件（默认 build/spc）
 EOF
@@ -75,6 +77,9 @@ composer_php_ready() {
 	[[ -n $php && -x $php ]] || return 1
 	if [[ $GHP_BUILDROOT_LIBC == musl ]] && command -v readelf >/dev/null 2>&1; then
 		if readelf -l "$php" 2>/dev/null | grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]'; then
+			return 1
+		fi
+		if readelf -V "$php" | grep 'GLIBC_' >/dev/null; then
 			return 1
 		fi
 	fi
@@ -154,11 +159,12 @@ assert_embed_tree() {
 	opts=$("$pc" --configure-options)
 	[[ $opts == *--enable-embed* && $opts == *--enable-zts* ]] || die "php-config 不是 ZTS Embed: ${opts}"
 	nm -g --defined-only "$lib" | grep -E '[[:space:]]_?php_embed_init$' >/dev/null || die "libphp.a 中没有 php_embed_init。"
-	if nm -g --defined-only "$lib" | grep -E '[[:space:]]_?(zm_startup_openssl|php_openssl_module_entry)$' >/dev/null; then
-		die "libphp.a 含 openssl。预编译包的静态库必须保持默认扩展，openssl 只放在 CLI。"
+	if [[ ${GHP_BUILDROOT_VARIANT:-minimal} == minimal ]] &&
+		nm -g --defined-only "$lib" | grep -E '[[:space:]]_?(zm_startup_openssl|php_openssl_module_entry)$' >/dev/null; then
+		die "精简包的 libphp.a 含 openssl。请检查 GHP_BUILDROOT_VARIANT。"
 	fi
 	if [[ $GHP_BUILDROOT_LIBC == musl ]] && command -v readelf >/dev/null 2>&1; then
-		if readelf -s "$lib" 2>/dev/null | grep -q 'GLIBC_'; then
+		if readelf -sW "$lib" 2>/dev/null | grep 'GLIBC_' >/dev/null; then
 			die "libphp.a 含有 GLIBC_ 符号，不是 musl 静态库。请用 LIBC=musl 重新运行 ./build/spc-build.sh --force。"
 		fi
 	fi
@@ -257,12 +263,28 @@ PY
 
 assert_embed_tree
 mkdir -p "$CACHE"
-cli=$(ensure_composer_php)
+sha_key=GHP_BUILDROOT_SHA256
+if [[ ${GHP_BUILDROOT_VARIANT:-minimal} == ext ]]; then
+	cli=${EMBED_ROOT}/bin/php
+	composer_php_ready "$cli" || die "同一次构建的 CLI 无法用于 Composer: ${cli}"
+	"$cli" -n -r '
+		foreach (explode(",", $argv[1]) as $extension) {
+			$name = $extension === "opcache" ? "Zend OPcache" : $extension;
+			if (!extension_loaded($name)) {
+				fwrite(STDERR, "CLI missing extension: $extension\n");
+				exit(1);
+			}
+		}
+	' -- "$GHP_BUILDROOT_EXTENSIONS" || die "常用扩展包的 CLI 扩展不完整。"
+	sha_key=GHP_BUILDROOT_EXT_SHA256
+else
+	cli=$(ensure_composer_php)
+fi
 phar=$(ensure_composer_phar)
 log "Embed buildroot: ${EMBED_ROOT}"
 log "Composer PHP: ${cli}"
 
-stage=${CACHE}/stage
+stage=${CACHE}/stage-${GHP_BUILDROOT_VARIANT:-minimal}
 name=php-${GHP_BUILDROOT_PHP_SERIES}
 stage_root=${stage}/${name}
 mkdir -p "$stage"
@@ -271,6 +293,24 @@ if [[ -d $stage ]]; then
 fi
 mkdir -p "$stage_root"
 cp -a "${EMBED_ROOT}/." "$stage_root/"
+if [[ ${GHP_BUILDROOT_VARIANT:-minimal} == ext ]]; then
+	# Dependency builds can install auxiliary programs such as a dynamically
+	# linked openssl. Keep the PHP tools and the static libraries they use.
+	find "${stage_root}/bin" -mindepth 1 -maxdepth 1 \
+		! -name php ! -name php-config ! -name phpize -delete
+	if [[ -d ${stage_root}/sbin ]]; then
+		find "${stage_root}/sbin" -depth -delete
+	fi
+	# Some registry license entries refer to files absent from the spc binary.
+	mkdir -p "${stage_root}/license"
+	for notice in bzip2/LICENSE gmp/COPYING gmp/COPYING.LESSERv3 gmp/COPYINGv2 \
+		gmp/COPYINGv3 icu/LICENSE postgresql/COPYRIGHT sqlite/README.txt zlib/LICENSE; do
+		source_notice=${EMBED_ROOT}/../source/${notice}
+		if [[ -f $source_notice ]]; then
+			install -m 0644 "$source_notice" "${stage_root}/license/${notice//\//_}"
+		fi
+	done
+fi
 install -m 0755 "$cli" "${stage_root}/bin/php"
 install -m 0644 "$phar" "${stage_root}/lib/composer.phar"
 cat >"${stage_root}/bin/composer" <<'EOF'
@@ -318,7 +358,6 @@ lib/libphp.a      musl 静态 ZTS Embed 静态库。扩展：${GHP_BUILDROOT_EXT
 include/php       对应头文件。
 manifest.json     版本、ZTS、Embed、LIBC、扩展和 libphp.a / php / composer.phar 的 sha256。
 
-静态库不含 pdo_pgsql，也不含 openssl。CLI 的额外扩展不会链进 ghp。
 使用 ./build/build.sh 链接静态产物时会自动探测 musl C 编译器（x86_64-linux-musl-gcc、musl-gcc 或 zig cc）。
 EOF
 
@@ -327,20 +366,20 @@ log "打包 ${archive}"
 tar -C "$stage" -I 'zstd -T0 -16' -cf "$archive" "$name"
 hash=$(ghp_sha256_file "$archive")
 printf '%s  %s\n' "$hash" "$GHP_BUILDROOT_ASSET" >"${archive}.sha256"
-python3 - "$(ghp_buildroot_lock_file)" "$hash" <<'PY'
+python3 - "$(ghp_buildroot_lock_file)" "$sha_key" "$hash" <<'PY'
 import pathlib, sys
-path, digest = sys.argv[1:]
+path, key, digest = sys.argv[1:]
 file = pathlib.Path(path)
 lines = []
 found = False
 for line in file.read_text(encoding="utf-8").splitlines():
-    if line.startswith("GHP_BUILDROOT_SHA256="):
-        lines.append(f"GHP_BUILDROOT_SHA256={digest}")
+    if line.startswith(f"{key}="):
+        lines.append(f"{key}={digest}")
         found = True
     else:
         lines.append(line)
 if not found:
-    raise SystemExit("lock file has no GHP_BUILDROOT_SHA256 line")
+    raise SystemExit(f"lock file has no {key} line")
 file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 export GHP_BUILDROOT_SHA256=$hash

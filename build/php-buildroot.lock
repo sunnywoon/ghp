@@ -11,3 +11,9 @@ GHP_BUILDROOT_LIBC=musl
 GHP_BUILDROOT_OS=linux
 GHP_BUILDROOT_ARCH=x86_64
 GHP_BUILDROOT_SHA256=ba0d70a1b0189720d67be255424ddd0c2c965a9b0a515918d55f58617524800d
+
+# The ext variant shares the PHP version, platform and libc above.
+GHP_BUILDROOT_EXT_TAG=php-buildroot-8.6.0-linux-x86_64-musl-ext
+GHP_BUILDROOT_EXT_ASSET=ghp-php-buildroot-8.6.0-linux-x86_64-musl-ext.tar.zst
+GHP_BUILDROOT_EXT_EXTENSIONS=ctype,filter,opcache,phar,posix,tokenizer,zlib,openssl,curl,mbstring,iconv,sodium,fileinfo,bcmath,session,sockets,zip,bz2,gmp,gettext,libxml,xml,simplexml,dom,xmlreader,xmlwriter,gd,exif,intl,pdo,mysqlnd,pdo_mysql,mysqli,pdo_pgsql,pgsql,pdo_sqlite,sqlite3
+GHP_BUILDROOT_EXT_SHA256=eecabd2752b97b0acb7565c338d39a405138b017e3bca3ee6b60f3aed824b318

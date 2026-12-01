@@ -25,13 +25,13 @@ trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091
 source "${ROOT}/build/buildroot-lib.sh"
-WORK=${GHP_SPC_WORK:-${ROOT}/build/static-php-cli}
+WORK=$(ghp_spc_work_dir "$ROOT")
 SPC_BIN=${GHP_SPC:-${ROOT}/build/spc}
 STAMP=${WORK}/ghp-stamp
 LINK_ENV=${WORK}/ghp-link.env
 
 PHP_VERSION=${PHP_VERSION:-8.6}
-PHP_EXTENSIONS=${PHP_EXTENSIONS:-ctype,filter,opcache,phar,posix,tokenizer,zlib}
+PHP_EXTENSIONS=${PHP_EXTENSIONS:-$(ghp_default_extensions)}
 LIBC=${LIBC:-musl}
 FORCE=0
 
@@ -67,12 +67,13 @@ ghp-link.env 并跳过编译。GHP_SKIP_PREBUILT=1、--force 或 CLEAN=1 仍走�
   PHP_VERSION        传给 spc 的 --dl-with-php，主次版本或完整版本（默认 8.6）
   PHP_EXTENSIONS     逗号分隔的静态扩展
                      （默认 ctype,filter,opcache,phar,posix,tokenizer,zlib）
+  GHP_BUILDROOT_VARIANT  minimal（默认）或 ext（使用 lock 中的常用扩展列表）
   LIBC               Linux：musl（默认，完全静态，无 glibc 版本依赖）或 gnu
                      musl 优先复用本机 x86_64-linux-musl-gcc / zig，或由 spc 准备 musl-toolchain
                      gnu 使用本机 GCC，产物动态依赖本机 glibc
   CLEAN=1            连下载缓存、源码和 buildroot 一起删除后再构建
   GHP_SPC            使用这个 spc，而不是 build/spc
-  GHP_SPC_WORK       spc 工作目录（默认 build/static-php-cli）
+  GHP_SPC_WORK       spc 工作目录（minimal 默认 build/static-php-cli，ext 默认 dist/gocache-spc-ext）
   GHP_SPC_AUTO_FIX=1 doctor 使用 --auto-fix，允许 spc 调用系统包管理器（可能需要 sudo）
   GHP_SKIP_PREBUILT=1  不使用 build/prebuilt，即使它与请求匹配
   SPC_CONCURRENCY    编译并行度（默认 nproc）

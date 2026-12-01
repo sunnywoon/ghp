@@ -19,13 +19,17 @@ if [ -n "${GHP_PREBUILT_DIR:-}" ]; then
 	*) dir=${ROOT}/${GHP_PREBUILT_DIR} ;;
 	esac
 else
-	dir=${ROOT}/build/prebuilt/php-${series}
+	case ${GHP_BUILDROOT_VARIANT:-minimal} in
+	minimal) dir=${ROOT}/build/prebuilt/php-${series} ;;
+	ext) dir=${ROOT}/build/prebuilt/php-${series}-ext ;;
+	*) printf 'ghp: GHP_BUILDROOT_VARIANT 只能是 minimal 或 ext\n' >&2; exit 1 ;;
+	esac
 fi
 
 php=${dir}/bin/php
 phar=${dir}/lib/composer.phar
 if [ ! -x "$php" ] || [ ! -f "$phar" ]; then
-	printf 'ghp: 还没有预编译 PHP/Composer。先运行 ./build/fetch-buildroot.sh\n' >&2
+	printf 'ghp: 还没有预编译 PHP/Composer。先用相同的 GHP_BUILDROOT_VARIANT 运行 ./build/fetch-buildroot.sh\n' >&2
 	exit 1
 fi
 export COMPOSER_HOME=${COMPOSER_HOME:-${ROOT}/dist/gocache-buildroot/composer-home}

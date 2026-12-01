@@ -18,11 +18,11 @@ trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091
 source "${ROOT}/build/buildroot-lib.sh"
-WORK=${GHP_SPC_WORK:-${ROOT}/build/static-php-cli}
+WORK=$(ghp_spc_work_dir "$ROOT")
 LINK_ENV=${WORK}/ghp-link.env
 OUTPUT=${OUTPUT:-${ROOT}/dist/ghp}
 PHP_VERSION=${PHP_VERSION:-8.6}
-PHP_EXTENSIONS=${PHP_EXTENSIONS:-ctype,filter,opcache,phar,posix,tokenizer,zlib}
+PHP_EXTENSIONS=${PHP_EXTENSIONS:-$(ghp_default_extensions)}
 LIBC=${LIBC:-musl}
 FORCE=0
 NO_SPC=0
@@ -49,6 +49,7 @@ embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共
   CC / CXX     可选。Linux 默认 LIBC=musl 时自动探测 musl 编译器（x86_64-linux-musl-gcc、
                /usr/local/musl/bin、spc pkgroot、Alpine 原生 gcc、musl-gcc 或 zig cc）
   GO_LDFLAGS   可选。追加到 go build -ldflags 的额外参数
+  GHP_BUILDROOT_VARIANT  minimal（默认）或 ext（常用扩展）
   以及 build/spc-build.sh 的 PHP_VERSION、PHP_EXTENSIONS、LIBC、CLEAN、
   GHP_SPC、GHP_SPC_AUTO_FIX、SPC_CONCURRENCY、GHP_SKIP_PREBUILT
 
@@ -172,5 +173,8 @@ fi
 if [[ $(uname -s) == Linux && ${GHP_LIBC:-} == musl ]] && command -v readelf >/dev/null 2>&1; then
 	if readelf -l "$OUTPUT" 2>/dev/null | grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]'; then
 		die "产物 ${OUTPUT} 仍包含动态链接段，未达到 musl 完全静态要求。请检查 CC=${CC:-（未设置）}。"
+	fi
+	if readelf -V "$OUTPUT" | grep 'GLIBC_' >/dev/null; then
+		die "产物 ${OUTPUT} 仍引用 GLIBC_ 版本符号。请检查 CC=${CC:-（未设置）}。"
 	fi
 fi

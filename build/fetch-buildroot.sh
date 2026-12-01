@@ -23,10 +23,10 @@ FORCE=0
 
 usage() {
 	cat <<'EOF'
-用法: build/fetch-buildroot.sh [--force]
+用法: build/fetch-buildroot.sh [--ext] [--force]
 
 下载 Linux x86_64（musl 全静态）的 PHP ZTS Embed buildroot（含 Composer），解压到
-build/prebuilt/php-8.6/，并按 build/php-buildroot.lock 校验 sha256。
+build/prebuilt/php-8.6/ 或 build/prebuilt/php-8.6-ext/，并按 build/php-buildroot.lock 校验 sha256。
 
 私有仓库优先用已登录的 gh。也可以用本地文件或自定义 URL 试跑：
 
@@ -34,19 +34,22 @@ build/prebuilt/php-8.6/，并按 build/php-buildroot.lock 校验 sha256。
     ./build/fetch-buildroot.sh --force
 
 选项:
+  --ext       拉取常用扩展包（默认拉取精简包）
   --force     重新解压。缓存的归档校验通过时不重新下载
   -h, --help  显示此说明
 
 环境变量:
   GHP_BUILDROOT_URL      覆盖下载地址。可以是 https URL，或本地 .tar.zst 路径
   GHP_BUILDROOT_SHA256   覆盖 lock 文件中的 sha256
-  GHP_PREBUILT_DIR       解压目录（默认 build/prebuilt/php-8.6）
+  GHP_BUILDROOT_VARIANT  minimal（默认）或 ext
+  GHP_PREBUILT_DIR       覆盖解压目录
   GITHUB_TOKEN、GH_TOKEN 用 curl 下载私有 Release 时的令牌
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
 	case $1 in
+	--ext) GHP_BUILDROOT_VARIANT=ext ;;
 	--force) FORCE=1 ;;
 	-h | --help)
 		usage
@@ -74,7 +77,8 @@ fi
 cache=${ROOT}/dist/gocache-buildroot
 archive=${cache}/${GHP_BUILDROOT_ASSET}
 dest=$(ghp_prebuilt_dir)
-link_env=${ROOT}/build/static-php-cli/ghp-link.env
+work=$(ghp_spc_work_dir "$ROOT")
+link_env=${work}/ghp-link.env
 
 archive_matches() {
 	[[ -f $archive ]] || return 1
@@ -118,7 +122,7 @@ download_archive() {
 }
 
 install_tree() {
-	local unpack=${cache}/unpack name=php-${GHP_BUILDROOT_PHP_SERIES}
+	local unpack=${archive}.unpack name=php-${GHP_BUILDROOT_PHP_SERIES}
 	mkdir -p "$unpack"
 	find "$unpack" -mindepth 1 -delete
 	tar --zstd -xf "$archive" -C "$unpack"
@@ -170,4 +174,4 @@ install_tree
 write_links
 log "已解压到 ${dest}"
 log "php: $(php_first_line "${dest}/bin/php")"
-log "下一步: ./build/build.sh --no-spc"
+log "下一步: GHP_BUILDROOT_VARIANT=${GHP_BUILDROOT_VARIANT:-minimal} ./build/build.sh --no-spc"
