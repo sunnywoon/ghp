@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Production build: static ZTS Embed PHP + public/ and php/ embedded in one binary.
+# Production build: static ZTS Embed PHP + application public/ and php/ embedded in one binary.
 
 set -euo pipefail
 
@@ -16,27 +16,18 @@ log() {
 trap 'status=$?; printf "ghp: 命令失败（退出码 %s），%s:%s\n" "$status" "${BASH_SOURCE[0]}" "$LINENO" >&2' ERR
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck disable=SC1091
-source "${ROOT}/build/buildroot-lib.sh"
-WORK=$(ghp_spc_work_dir "$ROOT")
-LINK_ENV=${WORK}/ghp-link.env
-OUTPUT=${OUTPUT:-${ROOT}/dist/ghp}
-PHP_VERSION=${PHP_VERSION:-8.6}
-PHP_EXTENSIONS=${PHP_EXTENSIONS:-$(ghp_default_extensions)}
-LIBC=${LIBC:-musl}
-FORCE=0
-NO_SPC=0
+orig=$(pwd)
 
 usage() {
 	cat <<'EOF'
-用法: build/build.sh [--force] [--no-spc]
+用法: build/build.sh [--force] [--no-spc]（或在业务应用目录下通过 ./build.sh 调用）
 
-生产打包。优先使用 build/prebuilt 里匹配的预编译 ZTS Embed buildroot。
-没有匹配的预编译包时调用 build/spc-build.sh，再用
+生产打包。优先使用预编译 ZTS Embed buildroot。
+没有匹配的预编译包时调用 build/spc-build.sh，再在应用目录下用
 
   go build -tags=embedphp,nomercure,nowatcher -o dist/ghp ./cmd/server
 
-链接 libphp.a，并将应用 PHP 源码和框架的 php/internal/call.php 一并嵌入可执行文件。
+链接 libphp.a，将应用自身的 PHP 源码与框架自带的 php/internal/ 一并嵌入可执行文件。
 embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共享库无关。
 
 选项:
@@ -45,7 +36,9 @@ embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共
   -h, --help  显示此说明
 
 环境变量:
-  OUTPUT       输出路径。相对路径相对于仓库根目录（默认 dist/ghp）
+  GHP_APP_DIR  业务应用根目录（包含 go.mod 与 cmd/server；默认当前工作目录）
+  GHP_CMD      要编译的 Go 入口包（默认 ./cmd/server）
+  OUTPUT       输出路径。相对路径相对于应用目录（默认 dist/ghp）
   CC / CXX     可选。Linux 默认 LIBC=musl 时自动探测 musl 编译器（x86_64-linux-musl-gcc、
                /usr/local/musl/bin、spc pkgroot、Alpine 原生 gcc、musl-gcc 或 zig cc）
   GO_LDFLAGS   可选。追加到 go build -ldflags 的额外参数
@@ -57,6 +50,8 @@ embedphp 只决定 PHP 源码来自二进制内的副本，与静态库还是共
 EOF
 }
 
+FORCE=0
+NO_SPC=0
 while [[ $# -gt 0 ]]; do
 	case $1 in
 	--force) FORCE=1 ;;
@@ -76,6 +71,28 @@ if [[ $FORCE -eq 1 && $NO_SPC -eq 1 ]]; then
 	die "--force 会重编静态 PHP，不能和 --no-spc 一起使用。"
 fi
 
+if [[ -n ${GHP_APP_DIR:-} ]]; then
+	APP_DIR=$(cd "$GHP_APP_DIR" && pwd)
+elif [[ -d ${orig}/cmd/server ]]; then
+	APP_DIR=$orig
+else
+	die "找不到应用入口 ./cmd/server。请在应用目录运行（例如 cd example && ./build.sh），或设置 GHP_APP_DIR。"
+fi
+export GHP_APP_DIR=$APP_DIR
+
+# shellcheck disable=SC1091
+source "${ROOT}/build/buildroot-lib.sh"
+WORK=$(ghp_spc_work_dir "$ROOT")
+if [[ $APP_DIR != "$ROOT" ]]; then
+	LINK_ENV=$(ghp_cache_root)/ghp-link.env
+else
+	LINK_ENV=${WORK}/ghp-link.env
+fi
+OUTPUT=${OUTPUT:-${APP_DIR}/dist/ghp}
+PHP_VERSION=${PHP_VERSION:-8.6}
+PHP_EXTENSIONS=${PHP_EXTENSIONS:-$(ghp_default_extensions)}
+LIBC=${LIBC:-musl}
+
 command -v go >/dev/null 2>&1 || die "未找到 go。需要 Go 1.27 或更新版本。"
 go_version=$(go env GOVERSION 2>/dev/null || true)
 if [[ $go_version =~ go([0-9]+)\.([0-9]+) ]]; then
@@ -87,22 +104,33 @@ if [[ $go_version =~ go([0-9]+)\.([0-9]+) ]]; then
 fi
 
 if [[ $OUTPUT != /* ]]; then
-	OUTPUT=${ROOT}/${OUTPUT}
+	OUTPUT=${APP_DIR}/${OUTPUT}
 fi
 case $OUTPUT in
 *" "*) die "OUTPUT 路径不能包含空格: ${OUTPUT}" ;;
 esac
 
 if [[ $NO_SPC -eq 0 ]]; then
-	spc_args=()
-	if [[ $FORCE -eq 1 ]]; then
-		spc_args+=(--force)
+	if prebuilt_reason=$(ghp_try_prebuilt_link_env "$LINK_ENV" "$PHP_VERSION" "$PHP_EXTENSIONS" "$LIBC"); then
+		log "使用预编译 buildroot $(ghp_prebuilt_dir)，跳过编译。"
+	else
+		spc_args=()
+		if [[ $FORCE -eq 1 ]]; then
+			spc_args+=(--force)
+		fi
+		"${ROOT}/build/spc-build.sh" "${spc_args[@]}"
+		if [[ $LINK_ENV != "${WORK}/ghp-link.env" && -f "${WORK}/ghp-link.env" ]]; then
+			mkdir -p "$(dirname "$LINK_ENV")"
+			cp -f "${WORK}/ghp-link.env" "$LINK_ENV"
+		fi
 	fi
-	"${ROOT}/build/spc-build.sh" "${spc_args[@]}"
 elif prebuilt_reason=$(ghp_try_prebuilt_link_env "$LINK_ENV" "$PHP_VERSION" "$PHP_EXTENSIONS" "$LIBC"); then
 	log "使用预编译 buildroot $(ghp_prebuilt_dir)，跳过编译。"
 else
 	log "未使用预编译 buildroot（${prebuilt_reason}）。"
+	if [[ ! -f $LINK_ENV && -f ${WORK}/ghp-link.env ]]; then
+		LINK_ENV=${WORK}/ghp-link.env
+	fi
 fi
 
 if [[ ! -f $LINK_ENV ]]; then
@@ -147,16 +175,22 @@ Linux)
 	;;
 esac
 
-# The web module needs index.php; the framework needs bootstrap and its private entry.
-for required in public/index.php php/bootstrap.php php/internal/call.php; do
-	[[ -f ${ROOT}/${required} ]] || die "缺少 ${ROOT}/${required}，embedphp 需要把它们打进二进制。"
+# The application supplies public/index.php and php/bootstrap.php;
+# framework internal PHP scripts (php/internal/) are embedded by github.com/sunnywoon/ghp.
+for required in public/index.php php/bootstrap.php; do
+	[[ -f ${APP_DIR}/${required} ]] || die "缺少 ${APP_DIR}/${required}，embedphp 需要把应用 PHP 源码打进二进制。"
 done
+if [[ -e ${APP_DIR}/php/internal ]]; then
+	die "${APP_DIR}/php/internal 为 ghp 框架保留目录，应用不应包含该目录。"
+fi
 
 mkdir -p "$(dirname "$OUTPUT")"
 export CGO_ENABLED=1
 export CGO_CFLAGS=$GHP_CGO_CFLAGS
 export CGO_LDFLAGS=$GHP_CGO_LDFLAGS
 
+cmd=${GHP_CMD:-./cmd/server}
+log "应用目录: ${APP_DIR}"
 log "链接静态 PHP ${GHP_PHP_VERSION:-unknown}（扩展: ${GHP_PHP_EXTENSIONS:-unknown}，LIBC=${GHP_LIBC:-unknown}）"
 if [[ -n ${CC:-} ]]; then
 	log "C 编译器: ${CC}"
@@ -164,8 +198,8 @@ fi
 log "php-config: ${GHP_PHP_CONFIG}"
 log "输出: ${OUTPUT}"
 
-cd "$ROOT"
-go build -tags=embedphp,nomercure,nowatcher "${go_ldflags_args[@]}" -o "$OUTPUT" ./cmd/server
+cd "$APP_DIR"
+go build -tags=embedphp,nomercure,nowatcher "${go_ldflags_args[@]}" -o "$OUTPUT" "$cmd"
 
 log "已生成 ${OUTPUT}"
 if command -v file >/dev/null 2>&1; then

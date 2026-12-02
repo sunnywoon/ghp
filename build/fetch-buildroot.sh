@@ -74,11 +74,15 @@ if [[ -z ${GHP_BUILDROOT_SHA256:-} ]]; then
 	die "build/php-buildroot.lock 还没有 GHP_BUILDROOT_SHA256。发布 Release 后再拉取，或设置 GHP_BUILDROOT_SHA256。"
 fi
 
-cache=${ROOT}/dist/gocache-buildroot
+cache=$(ghp_cache_root)
 archive=${cache}/${GHP_BUILDROOT_ASSET}
 dest=$(ghp_prebuilt_dir)
-work=$(ghp_spc_work_dir "$ROOT")
-link_env=${work}/ghp-link.env
+if [[ $(ghp_app_dir) != "$ROOT" ]]; then
+	link_env=${cache}/ghp-link.env
+else
+	work=$(ghp_spc_work_dir "$ROOT")
+	link_env=${work}/ghp-link.env
+fi
 
 archive_matches() {
 	[[ -f $archive ]] || return 1

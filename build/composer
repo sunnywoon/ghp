@@ -4,6 +4,17 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+if [ -n "${GHP_APP_DIR:-}" ]; then
+	APP_DIR=$(CDPATH= cd -- "$GHP_APP_DIR" && pwd)
+elif [ -d "$(pwd)/php" ] && [ "$(pwd)" != "$ROOT" ]; then
+	APP_DIR=$(pwd)
+elif [ -d "${ROOT}/example/php" ]; then
+	APP_DIR="${ROOT}/example"
+else
+	printf 'ghp: 找不到应用的 php/ 目录。请在应用目录运行或设置 GHP_APP_DIR。\n' >&2
+	exit 1
+fi
+
 lock=${GHP_BUILDROOT_LOCK:-${ROOT}/build/php-buildroot.lock}
 series=8.6
 if [ -f "$lock" ]; then
@@ -16,23 +27,28 @@ fi
 if [ -n "${GHP_PREBUILT_DIR:-}" ]; then
 	case $GHP_PREBUILT_DIR in
 	/*) dir=$GHP_PREBUILT_DIR ;;
-	*) dir=${ROOT}/${GHP_PREBUILT_DIR} ;;
+	*) dir=${APP_DIR}/${GHP_PREBUILT_DIR} ;;
 	esac
 else
 	case ${GHP_BUILDROOT_VARIANT:-minimal} in
-	minimal) dir=${ROOT}/build/prebuilt/php-${series} ;;
-	ext) dir=${ROOT}/build/prebuilt/php-${series}-ext ;;
+	minimal) rel="build/prebuilt/php-${series}" ;;
+	ext) rel="build/prebuilt/php-${series}-ext" ;;
 	*) printf 'ghp: GHP_BUILDROOT_VARIANT 只能是 minimal 或 ext\n' >&2; exit 1 ;;
 	esac
+	if [ "$APP_DIR" != "$ROOT" ] && [ -d "${APP_DIR}/${rel}" ]; then
+		dir="${APP_DIR}/${rel}"
+	else
+		dir="${ROOT}/${rel}"
+	fi
 fi
 
 php=${dir}/bin/php
 phar=${dir}/lib/composer.phar
 if [ ! -x "$php" ] || [ ! -f "$phar" ]; then
-	printf 'ghp: 还没有预编译 PHP/Composer。先用相同的 GHP_BUILDROOT_VARIANT 运行 ./build/fetch-buildroot.sh\n' >&2
+	printf 'ghp: 还没有预编译 PHP/Composer。先用相同的 GHP_BUILDROOT_VARIANT 运行 fetch-buildroot.sh\n' >&2
 	exit 1
 fi
-export COMPOSER_HOME=${COMPOSER_HOME:-${ROOT}/dist/gocache-buildroot/composer-home}
+export COMPOSER_HOME=${COMPOSER_HOME:-${APP_DIR}/dist/gocache-buildroot/composer-home}
 mkdir -p "$COMPOSER_HOME"
-cd "${ROOT}/php"
+cd "${APP_DIR}/php"
 exec "$php" -n "$phar" "$@"

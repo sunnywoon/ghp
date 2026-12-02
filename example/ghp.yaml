@@ -1,0 +1,29 @@
+# ghp 应用配置示例
+# 环境变量（GHP_ADDR、GHP_INTERNAL_ADDR、GHP_INTERNAL_ENABLED、DATABASE_URL、
+# GHP_ROOT、GHP_SHUTDOWN_TIMEOUT 等）会覆盖本文件中的同名配置，方便 Docker 与部署注入。
+
+server:
+  addr: 127.0.0.1:8080
+  read_header_timeout: 5s
+  idle_timeout: 60s
+  shutdown_timeout: 15s
+
+internal:
+  # 设为 true 或通过 GHP_INTERNAL_ADDR 启动内部健康检查端口（GET /health）
+  enabled: false
+  addr: 127.0.0.1:8081
+
+database:
+  # 生产环境建议通过环境变量 DATABASE_URL 注入，避免将真实密码写入配置文件
+  url: ""
+
+php:
+  root: .
+  # 可选 FrankenPHP 运行时调优（0 表示使用 FrankenPHP 默认值）：
+  # num_threads: 4
+  # max_threads: 4
+  # max_wait_time: 2s
+  # max_requests: 1000
+  # ini:
+  #   display_errors: "0"
+  #   log_errors: "1"

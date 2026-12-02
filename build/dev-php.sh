@@ -130,6 +130,7 @@ select_php_config() {
 
 	candidates+=(
 		"$(ghp_prebuilt_dir)/bin/php-config"
+		"$(ghp_app_dir)/build/buildroot/bin/php-config"
 		"${ROOT}/build/buildroot/bin/php-config"
 		"${WORK}/buildroot/bin/php-config"
 		"/usr/local/php/bin/php-config"

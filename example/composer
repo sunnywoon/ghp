@@ -1,0 +1,8 @@
+#!/bin/sh
+# Thin wrapper: runs Composer in example/php using the framework's prebuilt PHP.
+set -eu
+
+APP_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+GHP_DIR=$(cd "$APP_DIR" && go list -m -f '{{.Dir}}' github.com/sunnywoon/ghp)
+export GHP_APP_DIR=$APP_DIR
+exec "${GHP_DIR}/build/composer" "$@"

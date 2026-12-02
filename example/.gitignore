@@ -1,0 +1,22 @@
+# Binaries and build caches
+/bin/
+/dist/
+/build/
+*.test
+coverage.out
+
+# Local secrets and PHP vendor
+vendor/
+php/vendor/
+.env
+.env.*
+!.env.example
+.secrets/
+*.key
+*.pem
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store

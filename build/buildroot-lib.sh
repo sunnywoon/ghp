@@ -20,6 +20,25 @@ ghp_repo_root() {
 	cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
 }
 
+ghp_app_dir() {
+	if [[ -n ${GHP_APP_DIR:-} ]]; then
+		cd "$GHP_APP_DIR" && pwd
+		return 0
+	fi
+	ghp_repo_root
+}
+
+ghp_cache_root() {
+	local root app
+	root=$(ghp_repo_root)
+	app=$(ghp_app_dir)
+	if [[ $app != "$root" ]]; then
+		printf '%s\n' "${app}/dist/gocache-buildroot"
+		return 0
+	fi
+	printf '%s\n' "${root}/dist/gocache-buildroot"
+}
+
 ghp_buildroot_lock_file() {
 	local root
 	root=$(ghp_repo_root)
@@ -84,19 +103,33 @@ ghp_default_extensions() {
 }
 
 ghp_prebuilt_dir() {
-	local root suffix=
+	local root app suffix=
 	root=$(ghp_repo_root)
+	app=$(ghp_app_dir)
 	ghp_load_buildroot_lock
 	if [[ -n ${GHP_PREBUILT_DIR:-} ]]; then
 		if [[ $GHP_PREBUILT_DIR == /* ]]; then
 			printf '%s\n' "$GHP_PREBUILT_DIR"
 		else
-			printf '%s\n' "${root}/${GHP_PREBUILT_DIR}"
+			printf '%s\n' "${app}/${GHP_PREBUILT_DIR}"
 		fi
 		return 0
 	fi
 	[[ ${GHP_BUILDROOT_VARIANT:-minimal} != ext ]] || suffix=-ext
-	printf '%s\n' "${root}/build/prebuilt/php-${GHP_BUILDROOT_PHP_SERIES}${suffix}"
+	local rel="build/prebuilt/php-${GHP_BUILDROOT_PHP_SERIES}${suffix}"
+	if [[ $app != "$root" && -d ${app}/${rel} ]]; then
+		printf '%s\n' "${app}/${rel}"
+		return 0
+	fi
+	if [[ -d ${root}/${rel} ]]; then
+		printf '%s\n' "${root}/${rel}"
+		return 0
+	fi
+	if [[ $app != "$root" && ! -w $root ]]; then
+		printf '%s\n' "${app}/${rel}"
+		return 0
+	fi
+	printf '%s\n' "${root}/${rel}"
 }
 
 ghp_default_buildroot_url() {
@@ -272,9 +305,8 @@ ghp_prebuilt_problem() {
 		printf '包内 php 不是 ZTS\n'
 		return 1
 	fi
-	local composer_home root
-	root=$(ghp_repo_root)
-	composer_home=${root}/dist/gocache-buildroot/composer-home
+	local composer_home
+	composer_home=$(ghp_cache_root)/composer-home
 	mkdir -p "$composer_home"
 	if ! COMPOSER_HOME=$composer_home "$php" -n "$phar" --version >/dev/null 2>&1; then
 		printf '包内 composer --version 失败\n'

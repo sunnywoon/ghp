@@ -3,6 +3,9 @@
 /dist/
 /ghp
 /server
+/example/bin/
+/example/dist/
+/example/build/
 *.test
 coverage.out
 
