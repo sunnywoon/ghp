@@ -44,20 +44,17 @@ check_target
 scratch=$(mktemp -d "$parent/.ghp-install.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 archive=$scratch/$asset
-if command -v gh >/dev/null 2>&1; then
-    GH_PROMPT_DISABLED=1 gh release download "$version" --repo "$repo" --pattern "$asset" --output "$archive" ||
-        die "Could not download $asset. Sign in with gh auth login or set GH_TOKEN/GITHUB_TOKEN with access to $repo, and check the release tag."
-else
-    token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
-    [[ -n $token ]] || die "Private release. Sign in with GitHub CLI or set GH_TOKEN/GITHUB_TOKEN with access to $repo."
+download_url=https://github.com/$repo/releases/download/$version/$asset
+
+download_with_token() {
+    local token=$1
     # Keep authorization out of command-line arguments. curl drops it on redirects to another host.
     [[ $token =~ ^[A-Za-z0-9_]+$ ]] || die 'Invalid GitHub token format.'
-    command -v curl >/dev/null && command -v python3 >/dev/null ||
-        die 'Install GitHub CLI, or use curl and python3 with GH_TOKEN/GITHUB_TOKEN.'
-    api=https://api.github.com/repos/$repo
+    command -v python3 >/dev/null 2>&1 || return 1
+    local api=https://api.github.com/repos/$repo
+    local release id
     release=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
-        curl -fsS --config - --header 'Accept: application/vnd.github+json' "$api/releases/tags/$version") ||
-        die "Could not read $version. Check the release tag and your token's access to $repo."
+        curl -fsS --config - --header 'Accept: application/vnd.github+json' "$api/releases/tags/$version") || return 1
     id=$(printf '%s' "$release" | python3 -c '
 import json
 import sys
@@ -67,10 +64,37 @@ asset_id = next((asset["id"] for asset in json.load(sys.stdin)["assets"]
 if asset_id is None:
     sys.exit(1)
 print(asset_id)
-' "$asset") || die "Release $version does not contain $asset."
+' "$asset") || return 1
     printf 'header = "Authorization: Bearer %s"\n' "$token" |
-        curl -fsSL --config - --header 'Accept: application/octet-stream' --output "$archive" "$api/releases/assets/$id" ||
-        die "Could not download $asset. Check your token's access to $repo."
+        curl -fsSL --config - --header 'Accept: application/octet-stream' --output "$archive" "$api/releases/assets/$id"
+}
+
+downloaded=0
+if command -v gh >/dev/null 2>&1; then
+    if GH_PROMPT_DISABLED=1 gh release download "$version" --repo "$repo" --pattern "$asset" --output "$archive" && [[ -f $archive ]]; then
+        downloaded=1
+    else
+        rm -f -- "$archive"
+        printf 'ghp: gh download failed; falling back to HTTPS download.\n' >&2
+    fi
+fi
+
+if (( downloaded == 0 )); then
+    command -v curl >/dev/null 2>&1 ||
+        die "Could not download $asset. Install curl or GitHub CLI (gh), and check the release tag ($version)."
+    if curl -fsSL --output "$archive" "$download_url" && [[ -f $archive ]]; then
+        downloaded=1
+    else
+        rm -f -- "$archive"
+        token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
+        if [[ -n $token ]] && download_with_token "$token" && [[ -f $archive ]]; then
+            downloaded=1
+        fi
+    fi
+fi
+
+if (( downloaded == 0 )); then
+    die "Could not download $asset from $download_url. Check the release tag ($version) and your network connection (or set GH_TOKEN/GITHUB_TOKEN if rate-limited)."
 fi
 
 stage=$scratch/project
@@ -99,5 +123,4 @@ fi
 mkdir -- "$target" || die "Target directory could not be reserved: $target"
 tar -cf - -C "$stage" . | tar -xkf - -C "$target" ||
     die "Could not copy project files without overwriting existing content: $target"
-printf 'Created %s (module %s).\n' "$target" "$module"
-printf 'Configure GOPRIVATE=github.com/sunnywoon/ghp and Git credentials before fetching the private Go dependency. See README.md.\n'
+printf 'Created %s (module %s). See README.md for next steps.\n' "$target" "$module"

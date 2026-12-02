@@ -31,12 +31,9 @@
 
 ## 快速启动
 
-独立项目需要将 `github.com/sunnywoon/ghp` 加入 `GOPRIVATE`，并为 Git 配置私有仓库访问权限。首次使用 GitHub CLI 配置时，可以执行：
+独立项目首次构建前，先拉取 Go 依赖：
 
 ```sh
-gh auth login
-gh auth setup-git
-go env -w GOPRIVATE=github.com/sunnywoon/ghp  # 已有 GOPRIVATE 时，将该路径追加到现有列表
 go mod download
 ```
 
@@ -154,16 +151,16 @@ GH_TOKEN="$(gh auth token)" docker compose up --build
 从 [v0.1.0 Release](https://github.com/sunnywoon/ghp/releases/tag/v0.1.0) 下载对应平台的安装脚本并在目标父目录运行：
 
 ```sh
-gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.sh
+curl -fsSL -O https://github.com/sunnywoon/ghp/releases/download/v0.1.0/install.sh
 bash ./install.sh
 ```
 
 ```powershell
-gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.ps1
+Invoke-WebRequest -UseBasicParsing -Uri https://github.com/sunnywoon/ghp/releases/download/v0.1.0/install.ps1 -OutFile .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-下载要求有私有仓库访问权限。安装脚本接受已登录的 `gh`，或通过 `GH_TOKEN` / `GITHUB_TOKEN` 认证。输入项目名或模块路径后，使用模块路径的最后一段作为项目目录名，父目录默认使用当前工作目录。
+也可以通过 `gh release download` 下载脚本。安装脚本在 `gh` 可用时优先使用 `gh`，不可用或失败时自动回退到公开 HTTPS 下载（无需登录或设置 Token；遇到限流时可选设置 `GH_TOKEN` / `GITHUB_TOKEN`）。输入项目名或模块路径后，使用模块路径的最后一段作为项目目录名，父目录默认使用当前工作目录。
 
 在项目目录中将 `version` 设为目标 Release 标签后，可用 Go Modules 升级框架：
 

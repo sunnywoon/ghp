@@ -47,33 +47,65 @@ $scratch = Join-Path $parent ('.ghp-install.' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($scratch)
 try {
     $archive = Join-Path $scratch $asset
+    $downloadUrl = "https://github.com/$repo/releases/download/$version/$asset"
+    $downloaded = $false
+
     if (Get-Command gh -ErrorAction SilentlyContinue) {
-        & gh release download $version --repo $repo --pattern $asset --output $archive
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not download $asset. Sign in with gh auth login or set GH_TOKEN/GITHUB_TOKEN with access to $repo, and check the release tag."
-        }
-    } else {
-        $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
-        if (-not $token) {
-            throw "Private release. Sign in with GitHub CLI or set GH_TOKEN/GITHUB_TOKEN with access to $repo."
-        }
-        $api = "https://api.github.com/repos/$repo"
-        $headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json' }
+        $previousGhPromptDisabled = $env:GH_PROMPT_DISABLED
+        $hadGhPromptDisabled = Test-Path Env:GH_PROMPT_DISABLED
+        $env:GH_PROMPT_DISABLED = '1'
         try {
-            $release = Invoke-RestMethod -Uri "$api/releases/tags/$version" -Headers $headers
+            & gh release download $version --repo $repo --pattern $asset --output $archive
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $archive -PathType Leaf)) {
+                $downloaded = $true
+            }
         } catch {
-            throw "Could not read $version. Check the release tag and your token's access to $repo."
+            $downloaded = $false
+        } finally {
+            if ($hadGhPromptDisabled) {
+                $env:GH_PROMPT_DISABLED = $previousGhPromptDisabled
+            } else {
+                Remove-Item Env:GH_PROMPT_DISABLED -ErrorAction SilentlyContinue
+            }
         }
-        $download = $release.assets | Where-Object { $_.name -ceq $asset }
-        if (-not $download) {
-            throw "Release $version does not contain $asset."
+        if (-not $downloaded) {
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            Write-Warning 'gh download failed; falling back to HTTPS download.'
         }
-        $headers.Accept = 'application/octet-stream'
+    }
+
+    if (-not $downloaded) {
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri "$api/releases/assets/$($download.id)" -Headers $headers -OutFile $archive
+            Invoke-WebRequest -UseBasicParsing -Uri $downloadUrl -OutFile $archive
+            if (Test-Path -LiteralPath $archive -PathType Leaf) {
+                $downloaded = $true
+            }
         } catch {
-            throw "Could not download $asset. Check your token's access to $repo."
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
+            if ($token) {
+                $api = "https://api.github.com/repos/$repo"
+                $headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json' }
+                try {
+                    $release = Invoke-RestMethod -Uri "$api/releases/tags/$version" -Headers $headers
+                    $download = $release.assets | Where-Object { $_.name -ceq $asset } | Select-Object -First 1
+                    if ($download) {
+                        $headers.Accept = 'application/octet-stream'
+                        Invoke-WebRequest -UseBasicParsing -Uri "$api/releases/assets/$($download.id)" -Headers $headers -OutFile $archive
+                        if (Test-Path -LiteralPath $archive -PathType Leaf) {
+                            $downloaded = $true
+                        }
+                    }
+                } catch {
+                    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+                    $downloaded = $false
+                }
+            }
         }
+    }
+
+    if (-not $downloaded) {
+        throw "Could not download $asset from $downloadUrl. Check the release tag ($version) and your network connection (or set GH_TOKEN/GITHUB_TOKEN if rate-limited)."
     }
 
     $stage = Join-Path $scratch 'project'
@@ -103,8 +135,7 @@ try {
         [IO.Directory]::Delete($target)
     }
     [IO.Directory]::Move($stage, $target)
-    Write-Host "Created $target (module $module)."
-    Write-Host 'Configure GOPRIVATE=github.com/sunnywoon/ghp and Git credentials before fetching the private Go dependency. See README.md.'
+    Write-Host "Created $target (module $module). See README.md for next steps."
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }

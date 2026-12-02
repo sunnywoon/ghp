@@ -118,27 +118,27 @@ GHP_BUILDROOT_VARIANT=ext ./build/test.sh
 
 ### 从 GitHub Release 创建项目
 
-仓库和 Release 都是私有的。先用有仓库读取权限的账户运行 `gh auth login`，或者让 GitHub CLI 从环境变量 `GH_TOKEN` / `GITHUB_TOKEN` 获取凭证。在你希望创建项目的父目录中执行以下命令。
+在你希望创建项目的父目录中下载并运行对应平台的安装脚本。
 
 Linux（也适用于 macOS）：
 
 ```sh
-gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.sh
+curl -fsSL -O https://github.com/sunnywoon/ghp/releases/download/v0.1.0/install.sh
 bash ./install.sh
 ```
 
 Windows PowerShell：
 
 ```powershell
-gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.ps1
+Invoke-WebRequest -UseBasicParsing -Uri https://github.com/sunnywoon/ghp/releases/download/v0.1.0/install.ps1 -OutFile .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-也可以登录 GitHub 后从 [v0.1.0 Release](https://github.com/sunnywoon/ghp/releases/tag/v0.1.0) 页面下载脚本。安装脚本会下载同版本示例包，可用 `GHP_VERSION` 覆盖。没有 `gh` 时，脚本可用 `GH_TOKEN` 或 `GITHUB_TOKEN` 调用 GitHub API。Linux 的 API 下载需要 `curl` 和 `python3`。
+也可以通过 `gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.sh`（或 `install.ps1`），或直接从 [v0.1.0 Release](https://github.com/sunnywoon/ghp/releases/tag/v0.1.0) 页面下载脚本。安装脚本会下载同版本示例包，可用 `GHP_VERSION` 覆盖；有 `gh` 时优先使用 `gh release download`，不可用或失败时自动回退到公开 HTTPS 下载（遇到限流时可选设置 `GH_TOKEN` / `GITHUB_TOKEN` 作为 API 回退）。
 
 输入项目名（如 `my-app`）或完整 Go 模块路径（如 `github.com/yourorg/my-app`），然后输入父目录（回车使用当前工作目录）。安装会在父目录下创建 `my-app`，并更新模块路径、导入、可执行文件名和镜像名。非空目录会中止安装。
 
-进入生成的项目后，将 `github.com/sunnywoon/ghp` 加入 `GOPRIVATE`，并为 Git 配置私有仓库访问权限（使用 GitHub CLI 时可运行 `gh auth setup-git`）。项目内的 README 提供启动与 Docker 构建命令。
+进入生成的项目后，直接通过 Go Modules 拉取 `github.com/sunnywoon/ghp` 即可（无需配置 `GOPRIVATE`）。项目内的 README 提供启动与 Docker 构建命令。
 
 ### 升级框架版本
 
