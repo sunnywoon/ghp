@@ -1,15 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# Multi-stage production Dockerfile for the ghp example application.
-#
-# In this monorepo, build with the repository root as context (see docker-compose.yml):
-#   docker build -f example/Dockerfile -t ghp-example:latest .
-#
-# In a standalone business repository copied from example/ that requires a
-# tagged release of github.com/sunnywoon/ghp in go.mod:
-#   - Use build context "." (the business repo root)
-#   - Remove the go.work and framework COPY lines below
-#   - Run `go mod download` and `go build` directly in /src.
+# Build the application with its directory as the context (see docker-compose.yml).
+# Provide the github_token BuildKit secret to fetch the private Go dependency.
 
 ARG GO_VERSION=1.27
 ARG PHP_VERSION=8.6
@@ -35,12 +27,14 @@ ARG GHP_VERSION
 COPY --from=go-toolchain /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:${PATH}
 ENV GOTOOLCHAIN=local
+ENV GOPRIVATE=github.com/sunnywoon/ghp
 
 # Development headers and libraries needed to link CGO against libphp.so.
 RUN set -eux; \
 	apt-get update; \
 	apt-get install -y --no-install-recommends \
 		gcc \
+		git \
 		libc6-dev \
 		libargon2-dev \
 		libcurl4-openssl-dev \
@@ -56,37 +50,29 @@ RUN set -eux; \
 
 WORKDIR /src
 
-# Download dependencies for the workspace (framework + example).
-COPY go.work go.mod go.sum ./
-COPY example/go.mod ./example/
-RUN cd /src/example && go mod download
+COPY . .
 
-# Copy framework module and example application sources.
-COPY *.go ./
-COPY db ./db
-COPY internal ./internal
-COPY phpcall ./phpcall
-COPY phpext ./phpext
-COPY example ./example
-
-WORKDIR /src/example
-RUN set -eux; \
+RUN --mount=type=secret,id=github_token,required=true set -eu; \
+	export GIT_CONFIG_COUNT=1; \
+	export GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader; \
+	github_auth="$(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 -w0)"; \
+	export GIT_CONFIG_VALUE_0="Authorization: Basic ${github_auth}"; \
 	PHP_LIB_DIR="$(php-config --prefix)/lib"; \
 	export CGO_ENABLED=1; \
 	export CGO_CFLAGS="$(php-config --includes)"; \
 	export CGO_LDFLAGS="-L${PHP_LIB_DIR} $(php-config --ldflags) $(php-config --libs)"; \
-	go build \
+	go build -mod=mod \
 		-tags=embedphp,nomercure,nowatcher \
 		-ldflags="-s -w -X github.com/sunnywoon/ghp/example/app/phpext.Version=${GHP_VERSION}" \
-		-o /out/ghp \
+		-o /out/ghp-example \
 		./cmd/server
 
 FROM php-runtime AS runner
 
 WORKDIR /app
 
-COPY --from=builder /out/ghp /usr/local/bin/ghp
-COPY --from=builder /src/example/ghp.yaml /app/ghp.yaml
+COPY --from=builder /out/ghp-example /usr/local/bin/ghp-example
+COPY --from=builder /src/ghp.yaml /app/ghp.yaml
 
 # embedphp extracts embedded public/ and php/ files to TMPDIR on startup.
 RUN mkdir -p /tmp/ghp && chown -R www-data:www-data /app /tmp/ghp
@@ -101,4 +87,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
 	CMD php -r 'exit(@file_get_contents("http://127.0.0.1:8080/api/health") === false ? 1 : 0);'
 
-ENTRYPOINT ["/usr/local/bin/ghp"]
+ENTRYPOINT ["/usr/local/bin/ghp-example"]

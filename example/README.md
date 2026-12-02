@@ -1,12 +1,12 @@
 # ghp 示例应用
 
-这是一个基于 [`github.com/sunnywoon/ghp`](../README.md) 的独立业务应用模块（`module github.com/sunnywoon/ghp/example`），演示新项目如何组织 Go 模块、PHP 页面、配置文件、自定义 PHP 扩展、构建脚本与 Docker 部署。
+这是一个基于 [`github.com/sunnywoon/ghp`](https://github.com/sunnywoon/ghp) 的独立业务应用模块（`module github.com/sunnywoon/ghp/example`），演示新项目如何组织 Go 模块、PHP 页面、配置文件、自定义 PHP 扩展、构建脚本与 Docker 部署。
 
 ## 目录结构
 
 ```text
-example/
-├── go.mod                     # 业务独立模块，仅 require github.com/sunnywoon/ghp
+./
+├── go.mod                     # 业务模块与框架依赖
 ├── ghp.yaml                   # 端口、超时、内部服务、PHP 运行时配置
 ├── .env.example               # 环境变量与 Docker Compose 占位配置
 ├── source_disk.go             # 开发模式：ghp.DiskSource("")
@@ -31,7 +31,22 @@ example/
 
 ## 快速启动
 
-先确保已拉取预编译 PHP buildroot（在仓库根目录执行一次 `./build/fetch-buildroot.sh` 或 `./build/fetch-buildroot.sh --ext`）：
+独立项目需要将 `github.com/sunnywoon/ghp` 加入 `GOPRIVATE`，并为 Git 配置私有仓库访问权限。首次使用 GitHub CLI 配置时，可以执行：
+
+```sh
+gh auth login
+gh auth setup-git
+go env -w GOPRIVATE=github.com/sunnywoon/ghp  # 已有 GOPRIVATE 时，将该路径追加到现有列表
+go mod download
+```
+
+在 Linux 构建应用时，先从项目目录下载预编译 PHP buildroot：
+
+```sh
+GHP_APP_DIR="$PWD" "$(go list -m -f '{{.Dir}}' github.com/sunnywoon/ghp)/build/fetch-buildroot.sh" --ext
+```
+
+仓库内开发时也可从框架根目录运行 `./build/fetch-buildroot.sh --ext`，然后进入示例目录。
 
 ```sh
 # 开发模式（磁盘热加载 public/ 与 php/，默认监听 127.0.0.1:8080）
@@ -43,9 +58,9 @@ GHP_BUILDROOT_VARIANT=ext GHP_INTERNAL_ADDR=127.0.0.1:8081 ./dev.sh
 # 运行本应用测试（覆盖磁盘模式与 embedphp 模式）
 ./test.sh
 
-# 生产打包单二进制（embedphp + musl 全静态，输出 dist/ghp）
+# 生产打包单二进制（embedphp + musl 全静态，输出 dist/ghp-example）
 GHP_BUILDROOT_VARIANT=ext ./build.sh --no-spc
-./dist/ghp
+./dist/ghp-example
 ```
 
 所有薄脚本均通过 `go list -m -f '{{.Dir}}' github.com/sunnywoon/ghp` 定位框架目录并转发给框架 `build/`，无需复制构建逻辑。
@@ -114,7 +129,7 @@ result, err := phpcall.Call(ctx, `App\Example\Report`, "run", map[string]any{"so
 
 ### 4. 使用 Composer
 
-若项目新增了 `php/composer.json`，直接在 `example/` 目录运行：
+若项目新增了 `php/composer.json`，直接在项目根目录运行：
 
 ```sh
 ./composer install
@@ -127,20 +142,33 @@ result, err := phpcall.Call(ctx, `App\Example\Report`, "run", map[string]any{"so
 ```sh
 cp .env.example .env
 # 编辑 .env，替换 POSTGRES_PASSWORD 中的 CHANGE_ME
-docker compose up --build
+GH_TOKEN="$(gh auth token)" docker compose up --build
 ```
+
+已有 `GH_TOKEN` 时直接运行 `docker compose up --build`。Compose 将该凭证用作 BuildKit secret，供构建阶段获取私有 Go 模块。
 
 默认只将 Web 端口绑定到宿主机 `127.0.0.1:8080`。设置 `GHP_INTERNAL_ADDR=:8081` 可在容器内启用内部 `/health` 端口（默认不对外发布）。
 
-## 复制为独立业务仓库与升级框架
+## 创建项目与升级框架
 
-将本目录复制到独立仓库后：
+从 [v0.1.0 Release](https://github.com/sunnywoon/ghp/releases/tag/v0.1.0) 下载对应平台的安装脚本并在目标父目录运行：
 
-1. 将 `go.mod` 的模块路径改为你的业务仓库路径，并替换 `app/` 与 `cmd/` 中的 `github.com/sunnywoon/ghp/example` 导入。
-2. 用已发布版本替换 `github.com/sunnywoon/ghp` 依赖：
-   ```sh
-   go get github.com/sunnywoon/ghp@<version>
-   go mod tidy
-   ```
-3. 将 `Dockerfile` 中的构建上下文调整为独立仓库根目录（删除 `go.work` 相关 COPY 行，直接 `COPY go.mod go.sum ./ && RUN go mod download && COPY . .`）。
-4. 后续升级框架只需执行 `go get github.com/sunnywoon/ghp@<new-version> && go mod tidy`，无需合并框架文件或业务 C 扩展。
+```sh
+gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.sh
+bash ./install.sh
+```
+
+```powershell
+gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+下载要求有私有仓库访问权限。安装脚本接受已登录的 `gh`，或通过 `GH_TOKEN` / `GITHUB_TOKEN` 认证。输入项目名或模块路径后，使用模块路径的最后一段作为项目目录名，父目录默认使用当前工作目录。
+
+在项目目录中将 `version` 设为目标 Release 标签后，可用 Go Modules 升级框架：
+
+```sh
+go get github.com/sunnywoon/ghp@"$version"
+go mod tidy
+./test.sh
+```

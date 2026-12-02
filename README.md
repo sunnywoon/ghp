@@ -101,7 +101,7 @@ GHP_BUILDROOT_VARIANT=ext ./dev.sh
 
 # 3. 生产打包单二进制（musl 全静态 + embedphp 内嵌 example 业务 PHP）
 GHP_BUILDROOT_VARIANT=ext ./build.sh --no-spc
-./dist/ghp
+./dist/ghp-example
 ```
 
 在仓库根目录运行框架与示例应用的完整检查（`nomercure,nowatcher` 与 `embedphp,nomercure,nowatcher` 下的 `go vet` 和 `go test`）：
@@ -116,26 +116,40 @@ GHP_BUILDROOT_VARIANT=ext ./build/test.sh
 
 ## 新建业务项目与升级框架
 
-### 基于 `example/` 创建新项目
+### 从 GitHub Release 创建项目
 
-1. 复制 [`example/`](example/) 到新的业务仓库目录。
-2. 修改 `go.mod` 的模块名（如 `module github.com/yourorg/myapp`），移除本地 `go.work` 依赖，引入已发布版本的框架：
-   ```sh
-   go get github.com/sunnywoon/ghp@v0.1.0
-   go mod tidy
-   ```
-3. 将 `example/` 内部的导入路径 `github.com/sunnywoon/ghp/example/...` 替换为你的业务模块路径。
-4. 按需编辑 `ghp.yaml`、`app/modules/`、`app/phpext/`、`public/`、`php/`。
-5. 项目里的薄脚本（`./dev.sh`、`./build.sh`、`./test.sh`、`./composer`）会自动通过 `go list -m -f '{{.Dir}}' github.com/sunnywoon/ghp` 定位框架模块里的 `build/` 工具，无需把构建脚本复制进业务仓库。
+仓库和 Release 都是私有的。先用有仓库读取权限的账户运行 `gh auth login`，或者让 GitHub CLI 从环境变量 `GH_TOKEN` / `GITHUB_TOKEN` 获取凭证。在你希望创建项目的父目录中执行以下命令。
+
+Linux（也适用于 macOS）：
+
+```sh
+gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.sh
+bash ./install.sh
+```
+
+Windows PowerShell：
+
+```powershell
+gh release download v0.1.0 --repo sunnywoon/ghp --pattern install.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+也可以登录 GitHub 后从 [v0.1.0 Release](https://github.com/sunnywoon/ghp/releases/tag/v0.1.0) 页面下载脚本。安装脚本会下载同版本示例包，可用 `GHP_VERSION` 覆盖。没有 `gh` 时，脚本可用 `GH_TOKEN` 或 `GITHUB_TOKEN` 调用 GitHub API。Linux 的 API 下载需要 `curl` 和 `python3`。
+
+输入项目名（如 `my-app`）或完整 Go 模块路径（如 `github.com/yourorg/my-app`），然后输入父目录（回车使用当前工作目录）。安装会在父目录下创建 `my-app`，并更新模块路径、导入、可执行文件名和镜像名。非空目录会中止安装。
+
+进入生成的项目后，将 `github.com/sunnywoon/ghp` 加入 `GOPRIVATE`，并为 Git 配置私有仓库访问权限（使用 GitHub CLI 时可运行 `gh auth setup-git`）。项目内的 README 提供启动与 Docker 构建命令。
 
 ### 升级框架版本
 
 业务项目升级框架**不需要合并框架源码或 C 扩展文件**，直接用 Go Modules 升级依赖即可：
 
 ```sh
-go get github.com/sunnywoon/ghp@v0.2.0
+go get github.com/sunnywoon/ghp@"$version"  # version 设为目标 Release 标签
 go mod tidy
 ./test.sh
 ```
 
 升级后，框架生命周期、配置加载器、`phpcall`、`db`、`phpext`、内置 `call.php` / `db.php` 以及 `build/` 脚本都会随新的 Go 模块版本一起更新。
+
+发布新模板时，更新 `example/go.mod` 、`go.work` 和两个安装脚本中的版本，推送提交和对应标签，然后用 `./build/package-example.sh <标签> <输出目录>` 生成 Linux 和 Windows 示例包。同时上传对应版本的两个安装脚本。

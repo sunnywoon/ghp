@@ -5,4 +5,4 @@ use (
 	./example
 )
 
-replace github.com/sunnywoon/ghp v0.0.0 => .
+replace github.com/sunnywoon/ghp v0.1.0 => .

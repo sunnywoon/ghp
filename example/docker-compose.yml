@@ -2,9 +2,11 @@
 # Copy .env.example to .env and replace CHANGE_ME before running.
 services:
   app:
+    image: ghp-example:latest
     build:
-      context: ..
-      dockerfile: example/Dockerfile
+      context: .
+      secrets:
+        - github_token
       args:
         GHP_VERSION: ${GHP_VERSION:-dev}
     ports:
@@ -40,3 +42,7 @@ services:
 
 volumes:
   pgdata:
+
+secrets:
+  github_token:
+    environment: GH_TOKEN
